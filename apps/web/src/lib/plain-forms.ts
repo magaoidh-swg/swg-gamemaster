@@ -3,7 +3,7 @@
 // undeclared, which are proposals. Kept here, apart from the pages, so that packages/web/page-form.test.ts tests the
 // very declarations the pages use: a change that could loosen the server is a proposal on every one of them.
 // No React and only lib imports, so it is tested as it is.
-import { ACCESS, ACCESS_WORDS, LIMIT_WORDS } from "./names";
+import { ACCESS, ACCESS_WORDS, LIMIT_WORDS, tellNameProblem } from "./names";
 import type { PlainField, PlainForm, PlainGroup } from "./page-form";
 import { datesProblem } from "./roadmap";
 import { loosens, type RulesView } from "./rules";
@@ -27,7 +27,7 @@ export function nameForm(entry?: string): PlainForm {
     kind: "name",
     ...(entry ? { entry } : {}),
     fields: [
-      ...(entry ? [] : [{ name: "name", label: "Name in game", type: "text" as const, max: 40 }]),
+      ...(entry ? [] : [{ name: "name", label: "Name in game", type: "text" as const, max: 40, problem: tellNameProblem }]),
       { name: "access", label: "Who may use it", type: "choice", choices: ACCESS.map((a) => ({ value: a, label: ACCESS_WORDS[a].label })), safe: narrower },
       { name: "characters", label: "The characters it is for (when who may use it is the characters you name), by name, separated by commas", type: "text", max: 2000 },
       { name: "on", label: "Switched on", type: "switch", safe: (value) => value === "off" },
@@ -242,31 +242,38 @@ export function agentsOf(read: AgentsRead | undefined): { form: PlainForm; saved
 export const agentsDefinition = (): PlainForm =>
   agentsForm({ agents: STUDIO_AGENTS, providers: PROPOSED_PROVIDERS.map((id) => ({ id, label: HOSTED_NAMES[id], ready: true, hosted: true, efforts: EFFORTS })) });
 
-/** One arc's dates on the roadmap (pages/roadmap.tsx): every date is proposed, and checked with the other two. */
+/** One arc's dates on the Roadmap: a range can be moved in one proposal and is checked as a whole. */
 export function datesForm(entry: string): PlainForm {
-  const together = (_: string, f: Readonly<Record<string, string>>) => datesProblem(f.not_before ?? "", f.start_by ?? "", f.end_by ?? "") ?? undefined;
   return {
     kind: "arc_dates",
     entry,
+    proposeOnly: true,
     fields: [
-      { name: "not_before", label: "Not before", type: "date", problem: together },
-      { name: "start_by", label: "Start by", type: "date", problem: together },
-      { name: "end_by", label: "End by", type: "date", problem: together },
+      { name: "not_before", label: "Not before", type: "date" },
+      { name: "start_by", label: "Start by", type: "date" },
+      { name: "end_by", label: "End by", type: "date" },
     ],
+    groups: [{
+      name: "dates",
+      label: "Arc dates",
+      fields: ["not_before", "start_by", "end_by"],
+      problem: (dates) => datesProblem(dates.not_before ?? "", dates.start_by ?? "", dates.end_by ?? "") ?? undefined,
+    }],
   };
 }
 
-/** A ticket's answer (pages/tickets.tsx): the note and the summary are free text, how it is closed is proposed. */
+/** The Writer proposes a ticket note or closing summary. Use fills the draft and the person submits it. */
 export function ticketForm(entry: string, open: boolean): PlainForm {
   return {
     kind: "ticket",
     entry,
+    proposeOnly: true,
     fields: [
-      { name: "note", label: "Note", type: "text", max: 2000, direct: true },
+      { name: "note", label: "Note", type: "text", max: 2000 },
       ...(open
         ? [
             { name: "closed_as", label: "How it ended", type: "choice" as const, choices: CLOSED_AS.map((c) => ({ value: c.value, label: c.label })) },
-            { name: "summary", label: "Summary", type: "text" as const, max: 2000, direct: true as const },
+            { name: "summary", label: "Summary", type: "text" as const, max: 2000 },
           ]
         : []),
     ],

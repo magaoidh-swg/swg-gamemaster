@@ -112,8 +112,8 @@ export function fillTool(form: PlainForm): FormTool {
   return {
     name: FILL,
     description: form.proposeOnly
-      ? "Proposes values for the form the person has open: each is shown beside its field, and nothing changes until they press Use. Give only the fields to change."
-      : "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only free text (a note, a greeting, a summary) is set in the form; every other value (a number, a date, a list, a switch, a choice) is shown to the person as a proposal beside the saved value, and the form keeps its value until they press Use. Give only the fields to change.",
+      ? "Proposes values for the form the person has open. Nothing changes until they press Use. Give only the fields to change."
+      : "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only values the form allows to be set directly go into the draft. Proposed values are shown beside the saved values and the form keeps its value until the person presses Use. Give only the fields to change.",
     parameters: { type: "object", properties: Object.fromEntries(form.fields.map((f) => [f.name, schemaOf(form, f)])), additionalProperties: false },
   };
 }

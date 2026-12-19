@@ -274,6 +274,13 @@ export const unkeptTurn = (t: { why?: string | null }) => typeof t.why === "stri
 
 export const turnStateWords = (state: string) => TURN_STATE_WORDS[state] ?? { label: state, means: "" };
 
+/** The name players type after /tell, as typed or proposed in the form. */
+export function tellNameProblem(name: string): string | undefined {
+  if (!name.trim()) return "Give the name players type after /tell.";
+  if (!/^[A-Za-z][A-Za-z0-9'-]{1,39}$/.test(name.trim())) return "A name is one word of 2 to 40 letters, digits, ' or -, starting with a letter.";
+  return undefined;
+}
+
 /**
  * What stops this form from being saved, as a sentence; undefined when nothing does. The service
  * checks again (packages/core/route.ts): this is so the person hears it before they press Save.
@@ -283,8 +290,8 @@ export function nameProblem(
   modes: ReadonlyArray<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean }>,
   rules: { forSelf?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" } = {},
 ): string | undefined {
-  if (!form.name.trim()) return "Give the name players type after /tell.";
-  if (!/^[A-Za-z][A-Za-z0-9'-]{1,39}$/.test(form.name.trim())) return "A name is one word of 2 to 40 letters, digits, ' or -, starting with a letter.";
+  const name = tellNameProblem(form.name);
+  if (name) return name;
   const mode = modes.find((m) => m.name === form.mode);
   if (!mode) return "Choose the mode this name is bound to.";
   if (mode.everyTool && form.access === "everyone") return `The ${mode.title} mode holds every tool, and a player's words must never reach it: choose the server's team or a list of characters, or another mode.`;

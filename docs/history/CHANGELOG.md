@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Review Writer proposals on Tickets, Roadmap and Agents** (#481). Ticket notes and closing text now wait for Use before they fill the draft. Roadmap dates for an arc can be used together. A proposed tell name goes through the same format check as a typed one.
+
 - **Conversation, theater and fishing trial notes** (#397, #398, #568). The [conversation study](../proposals/actor-conversation.md) records that the stock window showed our text, with colour on some borrowed strings. The [theater study](../proposals/theater-set-pieces.md) records that a set is unsaved and removed with its master, and that children sit at the master's height. The [fishing study](../proposals/fishing.md) records that a catch was not proven and the dockhand reaction is not built.
 
 - **Windows end where the game ends them** (#566, bridge 10 `askEnds=1`). Every `ask` carries
