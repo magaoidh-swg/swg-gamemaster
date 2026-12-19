@@ -12,13 +12,13 @@ describe("the states of a reward with a choice", () => {
   it("moves only as the table says", () => {
     const table = Object.fromEntries(states.map((s) => [s ?? "none", Object.fromEntries(moves.map((m) => [m, nextState(s, m) ?? "-"]))]));
     expect(table).toEqual({
-      none: { due: "waiting", offer: "-", unoffer: "-", close: "-", claim: "-", release: "-", pay: "-", lapse: "-" },
-      waiting: { due: "-", offer: "open", unoffer: "-", close: "closed", claim: "paying", release: "-", pay: "-", lapse: "lapsed" },
-      open: { due: "-", offer: "open", unoffer: "waiting", close: "closed", claim: "paying", release: "-", pay: "-", lapse: "lapsed" },
-      closed: { due: "-", offer: "open", unoffer: "-", close: "closed", claim: "paying", release: "-", pay: "-", lapse: "lapsed" },
-      paying: { due: "-", offer: "-", unoffer: "-", close: "-", claim: "-", release: "waiting", pay: "answered", lapse: "-" },
-      answered: { due: "-", offer: "-", unoffer: "-", close: "-", claim: "-", release: "-", pay: "-", lapse: "-" },
-      lapsed: { due: "-", offer: "-", unoffer: "-", close: "-", claim: "-", release: "-", pay: "-", lapse: "-" },
+      none: { due: "waiting", offer: "-", unoffer: "-", close: "-", claim: "-", mark: "-", release: "-", pay: "-", lapse: "-" },
+      waiting: { due: "-", offer: "open", unoffer: "-", close: "closed", claim: "paying", mark: "-", release: "-", pay: "-", lapse: "lapsed" },
+      open: { due: "-", offer: "open", unoffer: "waiting", close: "closed", claim: "paying", mark: "-", release: "-", pay: "-", lapse: "lapsed" },
+      closed: { due: "-", offer: "open", unoffer: "-", close: "closed", claim: "paying", mark: "-", release: "-", pay: "-", lapse: "lapsed" },
+      paying: { due: "-", offer: "-", unoffer: "-", close: "-", claim: "-", mark: "paying", release: "waiting", pay: "answered", lapse: "-" },
+      answered: { due: "-", offer: "-", unoffer: "-", close: "-", claim: "-", mark: "-", release: "-", pay: "-", lapse: "-" },
+      lapsed: { due: "-", offer: "-", unoffer: "-", close: "-", claim: "-", mark: "-", release: "-", pay: "-", lapse: "-" },
     });
   });
 
@@ -65,7 +65,7 @@ describe.each(backends)("overlapping moves of a reward with a choice (%s)", (_na
       store: async () => wrapped,
       iso: () => "2026-12-16T12:00:00.000Z",
       ask: async () => ({}),
-      pay: async (_p, r) => (paid.push(`${r.kind} ${r.name ?? r.count}`), { status: "delivered" as const, text: "result: 1 grant kira ok done" }),
+      pay: async (_p, r, _f, owed) => (paid.push(`${r.kind} ${r.name ?? r.count}`), await owed.ticket.sent({ detail: "grant", item: { kind: r.kind, amount: r.count ?? 1 } }), { delivery: { status: "delivered" as const, text: "result: 1 grant kira ok done" } }),
       log: async () => undefined,
       journal: () => undefined,
     });
@@ -119,7 +119,7 @@ describe.each(backends)("overlapping moves of a reward with a choice (%s)", (_na
       store: async () => wrapped,
       iso: () => "2026-12-16T12:00:00.000Z",
       ask: async (_player, id) => (asked.push(id), {}),
-      pay: async () => ({ status: "delivered" as const, text: "result: 1 grant kira ok done" }),
+      pay: async (_p, r, _f, owed) => (await owed.ticket.sent({ detail: "grant", item: { kind: r.kind, amount: r.count ?? 1 } }), { delivery: { status: "delivered" as const, text: "result: 1 grant kira ok done" } }),
       log: async () => undefined,
       journal: () => undefined,
     });
@@ -197,7 +197,7 @@ describe.each(backends)("overlapping moves of a reward with a choice (%s)", (_na
       },
       leaseEpoch: () => epoch,
       ...(o.sessions ? { sessions } : {}),
-      pay: async (_p, r) => (log.push(`pay ${r.kind} ${r.name ?? r.count}`), { status: "delivered" as const, text: "result: 1 grant x ok done" }),
+      pay: async (_p, r, _f, owed) => (log.push(`pay ${r.kind} ${r.name ?? r.count}`), await owed.ticket.sent({ detail: "grant", item: { kind: r.kind, amount: r.count ?? 1 } }), { delivery: { status: "delivered" as const, text: "result: 1 grant x ok done" } }),
       log: async () => undefined,
       journal: () => undefined,
     });

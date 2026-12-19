@@ -211,8 +211,9 @@ function behaves(name: string, open: () => Promise<Store>) {
       expect((await s.arcLog(paid, 10)).map((l) => `${l.kind} ${l.text}`)).toContain("ledger phase 1: 2 took part; 2 payout(s) queued, paid to each when they are online");
 
       const kira = owed.find((x) => x.player === "kira")!;
-      expect(await s.claimPayout(kira.n, iso(T0 + DAY + 1000))).toBe(true);
-      expect(await s.claimPayout(kira.n, iso(T0 + DAY + 2000))).toBe(false);
+      // closed once (#392): a second close of the same payout, by a second service, is refused
+      expect(await s.closePayout(kira.n, "written as owed", iso(T0 + DAY + 1000))).toBe(true);
+      expect(await s.closePayout(kira.n, "written as owed", iso(T0 + DAY + 2000))).toBe(false);
       await s.markPayoutPaid(kira.n, "500 credits paid", iso(T0 + DAY + 3000));
       expect((await s.payouts({ arc: paid, pending: true })).map((x) => x.player)).toEqual(["tobin"]);
       expect(await s.payouts({ player: "kira", arc: paid, pending: false })).toMatchObject([{ paid: iso(T0 + DAY + 3000), result: "500 credits paid" }]);

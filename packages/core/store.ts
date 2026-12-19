@@ -895,6 +895,8 @@ export interface Store {
   queuedStoryStarts(player?: string, after?: string): Promise<StoryStart[]>;
   reserveStoryStart(start: StoryStart, limits?: StoryStartLimits): Promise<boolean>;
   useStoryReservation(story: string, value: number): Promise<void>;
+  /** What a story run's reservation still holds, in credits' worth (#392): 0 when it has none. */
+  storyReservation(story: string): Promise<number>;
   dropStoryStart(player: string, plan: string, offer?: string): Promise<boolean>;
   resizeStoryStart(queued: StoryStart, start: StoryStart, limits: StoryStartLimits): Promise<boolean>;
   sweepStoryOffers(now: string): Promise<void>;
@@ -1014,15 +1016,13 @@ export interface Store {
   addPayout(p: { player: string; arc: string; phase: number; rewards: string }, now: string): Promise<boolean>;
   /** Oldest first. */
   payouts(filter: { player?: string; arc?: string; pending?: boolean; limit?: number }): Promise<Payout[]>;
-  /** Take a pending payout to pay it. False when someone else already has: then leave it alone. */
-  claimPayout(n: number, now: string): Promise<boolean>;
   markPayoutPaid(n: number, result: string, now: string): Promise<void>;
   /**
-   * Payouts claimed before `before` whose claim was never finished (the service stopped between the claim and writing
-   * what each reward owes, #392): pending again, so the next try writes them. What was already written of them is
-   * found by its key and never written twice. Returns how many.
+   * Close a pending payout with what became of it, only while it is still pending (#392): one store step, so of two
+   * services that read it pending, one closes it and the other is told it did not. Inside `atomically`, the payout's
+   * obligations are written in the same step.
    */
-  reopenPayouts(before: string): Promise<number>;
+  closePayout(n: number, result: string, now: string): Promise<boolean>;
   /** An event's run (#325); undefined before it was ever opened. */
   getEventRun(event: string): Promise<EventRun | undefined>;
   /** Every event run, or those in these states; the most recently changed first. */
@@ -1117,10 +1117,21 @@ export interface Store {
   /**
    * What a promised gift counts as rises to `value` (#392: a loot table that can make more now than when it was promised),
    * only while it is still promised and, for each budget named, only when the rise fits in it: the character's day since
-   * `since`, and the arc's whole budget. One step under the same locks a story's reservation takes, so two rises cannot
-   * both pass on the same room. False: not raised (it is not promised any more, or a budget has no room).
+   * `since`, the arc's whole budget, and the day of whoever the promise was made for (`agentDay`): the agent whose call
+   * wrote it, or the role and client of a call that named none, as `holdToBudget` counts it; a promise a person made
+   * by hand, or the service's own, has no such day. One step under the same locks a story's reservation takes, so two
+   * rises cannot both pass on the same room. False: not raised (it is not promised any more, or a budget has no room).
    */
-  raisePromise(n: number, value: number, limits: { player?: { name: string; since: string; most: number }; arc?: { id: string; most: number } }, now: string): Promise<boolean>;
+  raisePromise(n: number, value: number, limits: { player?: { name: string; since: string; most: number }; arc?: { id: string; most: number }; agentDay?: { since: string; most: number } }, now: string): Promise<boolean>;
+  /**
+   * Work that reads and writes several rows as ONE store step (#392): everything it writes is written together, or
+   * nothing is when it throws. On PostgreSQL one transaction under the locks `keys` names (the locks a story's
+   * reservation and a promise's rise take: `character:<name>`, `agent:<id>`, `caller:<…>`, `arc:<id>`, and any other
+   * key the work names, such as an owed reward's row), so two services on one store take turns; on SQLite one
+   * transaction (`begin immediate`), while every other statement of this process waits for it. The work is given the
+   * store as it is inside the step, and must use only that.
+   */
+  atomically<T>(keys: readonly string[], work: (tx: Store) => Promise<T>): Promise<T>;
   /** A promise was kept (given, now) or was not (dropped). */
   settleGift(n: number, state: "given" | "dropped", now: string, made?: { amount: number; value: number; text?: string }): Promise<void>;
   /** The promised rewards of this quest are not paid: the quest was abandoned. Returns how many. */
@@ -1266,6 +1277,11 @@ interface Db {
    * PostgreSQL in one transaction under a lock that others wait for; on SQLite, as it is.
    */
   alone<T>(work: (db: Pick<Db, "run" | "all">) => Promise<T>, keys?: readonly string[]): Promise<T>;
+  /**
+   * Work in ONE transaction (#392): all of it is written, or none of it. On PostgreSQL under the advisory locks of
+   * `keys`; on SQLite with the file's write lock, while every other statement of this process waits for it.
+   */
+  transaction<T>(work: (db: Pick<Db, "run" | "all">) => Promise<T>, keys: readonly string[]): Promise<T>;
   close(): Promise<void>;
 }
 
@@ -2168,7 +2184,26 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
         "; elsif new.state <> 'running' then " + releaseStoryStart + "; end if; return new; end $$",
     ],
   },
+  // #392: what is owed is a ledger of its own (drivers/swg-source/earned.ts), each try owned and marked sent in one store
+  // step. No backwards compatibility: what was earned and not paid before it, in the old shape, is dropped, not migrated:
+  // the grants' claims (without the sent mark), the owed rows, the quests' records with their rewards and choices, every
+  // promise still held, and every arc or event payout not paid yet.
+  {
+    id: 51,
+    sqlite: owedReset(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
+    postgres: owedReset(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`),
+  },
 ];
+
+/** Migration 51's statements (#392). */
+function owedReset(now: string): string[] {
+  const prefix = (p: string) => `substr(k, 1, ${p.length}) = '${p}'`;
+  return [
+    `delete from kv where ${["grant:unsettled:", "earned:", "reward-choice:", "chronicle:"].map(prefix).join(" or ")}`,
+    `update gift set state = 'dropped', updated = ${now} where state = 'promised'`,
+    `update payout set paid = ${now}, result = 'NOT paid: dropped when the store moved to the owed-rewards ledger (#392)' where paid is null or result like 'being paid %'`,
+  ];
+}
 
 /** Migration 47's statements (#510). */
 function sandboxMerged(now: string): string[] {
@@ -2845,24 +2880,90 @@ function toArcRun(r: ArcRunRow): ArcRun {
   };
 }
 
+/** How long a SQLite statement waits for another connection's write lock before it fails (#392). */
+const SQLITE_BUSY_WAIT_MS = 10_000;
+
 function sqliteDb(file?: string): Db {
   const mod = process.getBuiltinModule?.("node:sqlite") as typeof import("node:sqlite") | undefined;
   if (!mod) throw new Error("this Node has no built-in SQLite (node:sqlite needs Node 22.13 or newer)");
   if (file) mkdirSync(dirname(file), { recursive: true });
   const db = new mod.DatabaseSync(file ?? ":memory:");
   type Param = null | number | bigint | string;
+  /**
+   * Another connection to the same file holds its write lock for one store step (#392): wait for it, and let the rest of
+   * this process run meanwhile. SQLite's own busy wait would block the thread, and with it the step it waits for when
+   * both connections are in this process. A statement refused as busy changed nothing, and is tried again; so is a commit.
+   */
+  const unbusy = async <T>(statement: () => T): Promise<T> => {
+    const until = Date.now() + SQLITE_BUSY_WAIT_MS;
+    for (let wait = 2; ; wait = Math.min(wait * 2, 50)) {
+      try {
+        return statement();
+      } catch (e) {
+        if (!/database is locked|SQLITE_BUSY/.test(e instanceof Error ? e.message : String(e)) || Date.now() > until) throw e;
+        await new Promise((resolve) => setTimeout(resolve, wait + Math.random() * wait));
+      }
+    }
+  };
   /** Work under keys, one at a time: its statements are one each, and another's await could otherwise come between them. */
   let queue: Promise<unknown> = Promise.resolve();
-  return {
+  /**
+   * Open while work under keys runs in its transaction (#392): every statement of this process outside it waits, so
+   * none joins the transaction by sharing its connection, and none is rolled back with it.
+   */
+  let gate: Promise<void> | undefined;
+  const outside = async () => {
+    while (gate) await gate;
+  };
+  const inside: Pick<Db, "run" | "all"> = {
     async run(sql, params = []) {
-      db.prepare(sql).run(...(params as Param[]));
+      await unbusy(() => db.prepare(sql).run(...(params as Param[])));
     },
     async all<T>(sql: string, params: unknown[] = []) {
-      return db.prepare(sql).all(...(params as Param[])) as unknown as T[];
+      return unbusy(() => db.prepare(sql).all(...(params as Param[])) as unknown as T[]);
+    },
+  };
+  return {
+    async run(sql, params = []) {
+      if (gate) await outside();
+      await unbusy(() => db.prepare(sql).run(...(params as Param[])));
+    },
+    async all<T>(sql: string, params: unknown[] = []) {
+      if (gate) await outside();
+      return unbusy(() => db.prepare(sql).all(...(params as Param[])) as unknown as T[]);
     },
     async alone(work, keys) {
       if (keys === undefined) return work(this);
       const turn = queue.then(() => work(this));
+      queue = turn.catch(() => undefined);
+      return turn;
+    },
+    async transaction(work) {
+      // one transaction: all of it is written, or none of it (a throw rolls it back); `begin immediate` takes the
+      // file's write lock at once, so another process's step on the same file waits for this one, whole
+      const turn = queue.then(async () => {
+        await outside();
+        let open!: () => void;
+        gate = new Promise<void>((resolve) => (open = resolve));
+        try {
+          await unbusy(() => db.exec("begin immediate"));
+          try {
+            const out = await work(inside);
+            await unbusy(() => db.exec("commit"));
+            return out;
+          } catch (e) {
+            try {
+              db.exec("rollback");
+            } catch {
+              // nothing was begun, or the database rolled it back already
+            }
+            throw e;
+          }
+        } finally {
+          gate = undefined;
+          open();
+        }
+      });
       queue = turn.catch(() => undefined);
       return turn;
     },
@@ -2883,7 +2984,7 @@ async function postgresDb(url: string): Promise<Db> {
   const pool = new pg.Pool({ connectionString: url, max: 5 });
   // An idle client that errors (the database restarted) must not take the process down.
   pool.on("error", (e) => console.error(`[swg-gamemaster] database connection: ${e.message}`));
-  return {
+  const self: Db = {
     async run(sql, params = []) {
       await pool.query(numbered(sql), params);
     },
@@ -2921,10 +3022,15 @@ async function postgresDb(url: string): Promise<Db> {
         client.release();
       }
     },
+    async transaction(work, keys) {
+      // a transaction under the keys' locks is what `alone` with keys is here
+      return self.alone(work, keys);
+    },
     async close() {
       await pool.end();
     },
   };
+  return self;
 }
 
 /** A database URL without its password, for logs and tool text. */
@@ -3448,6 +3554,10 @@ function build(db: Db, kind: string, where: string): Store {
       };
       // The PostgreSQL statement takes a fresh snapshot after the locks are acquired.
       return budget.keys.length ? db.alone(insert, budget.keys) : insert(db);
+    },
+
+    async storyReservation(story) {
+      return Number((await db.all<{ v: number | string }>("select coalesce(sum(value), 0) as v from story_start where story = ?", [story]))[0]?.v ?? 0);
     },
 
     async useStoryReservation(story, value) {
@@ -4106,18 +4216,17 @@ function build(db: Db, kind: string, where: string): Store {
       return rows.map((r) => ({ n: Number(r.n), player: r.player, arc: r.arc, phase: Number(r.phase), rewards: r.rewards, created: r.created, ...(r.paid ? { paid: r.paid } : {}), ...(r.result ? { result: r.result } : {}) }));
     },
 
-    async claimPayout(n, now) {
-      const mine = `being paid ${Math.random().toString(36).slice(2)}`;
-      await db.run("update payout set paid = ?, result = ? where n = ? and paid is null", [now, mine, n]);
-      return (await db.all<{ result: string | null }>("select result from payout where n = ?", [n]))[0]?.result === mine;
-    },
-
     async markPayoutPaid(n, result, now) {
       await db.run("update payout set paid = ?, result = ? where n = ?", [now, result, n]);
     },
 
-    async reopenPayouts(before) {
-      return (await db.all("update payout set paid = null, result = null where result like 'being paid %' and paid < ? returning n", [before])).length;
+    async atomically(keys, work) {
+      // the store as it is inside the step: its every statement on the step's own connection, and a nested `alone` part of it
+      return db.transaction((h) => work(build({ run: h.run, all: h.all, alone: (inner) => inner(h), transaction: (inner) => inner(h), close: async () => undefined }, kind, where)), keys);
+    },
+
+    async closePayout(n, result, now) {
+      return (await db.all("update payout set paid = ?, result = ? where n = ? and paid is null returning n", [now, result, n])).length === 1;
     },
 
     async themeTurns() {
@@ -4422,6 +4531,15 @@ function build(db: Db, kind: string, where: string): Store {
       };
       if (limits.player) room("character:" + limits.player.name, { player: limits.player.name, since: limits.player.since }, limits.player.most);
       if (limits.arc) room("arc:" + limits.arc.id, { arc: limits.arc.id }, limits.arc.most);
+      if (limits.agentDay) {
+        // whose day the promise counts in, as holdToBudget counted it when it was made (gifts.ts `budgetCaller`): the
+        // agent's, or a call's role and client when it named none; a person's own grant and the service's have none
+        const by = (await db.all<{ role: string; client: string; agent: string | null; person: string | null; approval: number | string | null }>("select role, client, agent, person, approval from gift where n = ?", [n]))[0];
+        if (by?.agent) room("agent:" + by.agent, { agent: by.agent, since: limits.agentDay.since }, limits.agentDay.most);
+        else if (by && by.role !== "service" && (by.person === null || by.approval !== null)) {
+          room("caller:" + JSON.stringify([by.role, by.client]), { role: by.role, client: by.client, agent: null, since: limits.agentDay.since }, limits.agentDay.most);
+        }
+      }
       const update = async (connection: Pick<Db, "all">) =>
         (await connection.all("update gift set value = ?, updated = ? where n = ? and state = 'promised' and " + (where.join(" and ") || "true") + " returning n", [Math.round(value), now, n, ...args])).length === 1;
       return keys.length ? db.alone(update, keys) : update(db);

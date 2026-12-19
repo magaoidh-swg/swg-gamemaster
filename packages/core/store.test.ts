@@ -112,6 +112,63 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(results.sort()).toEqual([false, true]);
     });
 
+    // #392: what is owed is written in one store step. Two services on one store (two connections) check a budget and
+    // reserve in it: one of two that each fit alone, and not both, is written (S4). A step that fails writes nothing.
+    if (reopen) it("runs one store step at a time across connections, and a failed step writes nothing (#392)", async () => {
+      const first = await get();
+      const second = await reopen();
+      stores.push(second);
+      const arc = "atomic-" + run;
+      const ts = "2026-12-17T09:00:00.000Z";
+      const gift = (value: number) => ({ ts, role: "service", client: "", player: player + "atomic", kind: "credits", amount: value, value, source: "arc" as const, arc, ref: `payout:${run}`, state: "promised" as const, text: "" });
+      const reserve = (s: Store) =>
+        s.atomically([`arc:${arc}`], async (tx) => {
+          const spent = await tx.budgetGiftSum({ arc }, undefined, ts);
+          // the other connection's step gets every chance to run between the check and the write
+          await new Promise((r) => setTimeout(r, 50));
+          if (spent + 2000 > 3000) return false;
+          await tx.addGift(gift(2000));
+          return true;
+        });
+      expect((await Promise.all([reserve(first), reserve(second)])).sort()).toEqual([false, true]);
+      expect(await first.budgetGiftSum({ arc }, undefined, ts)).toBe(2000);
+      // a step that fails part way: its gift and its row are not written
+      await expect(first.atomically([`arc:${arc}`], async (tx) => {
+        await tx.addGift(gift(500));
+        await tx.kvSet(`atomic:${run}`, "x");
+        throw new Error("the store failed");
+      })).rejects.toThrow("the store failed");
+      expect(await first.budgetGiftSum({ arc }, undefined, ts)).toBe(2000);
+      expect(await second.kvGet(`atomic:${run}`)).toBeUndefined();
+      // the store outside a step goes on as before after it
+      await second.kvSet(`atomic:${run}`, "y");
+      expect(await first.kvGet(`atomic:${run}`)).toBe("y");
+    });
+
+    it("closes a pending payout once, and raises a promise only within the day of whoever it was promised for (#392)", async () => {
+      const s = await get();
+      const ts = "2026-12-17T09:00:00.000Z";
+      const since = "2026-12-17T00:00:00.000Z";
+      const arc = "close-" + run;
+      expect(await s.addPayout({ player: player + "close", arc, phase: 0, rewards: "[]" }, ts)).toBe(true);
+      const [due] = await s.payouts({ arc, pending: true });
+      expect(await s.closePayout(due!.n, "written as owed", ts)).toBe(true);
+      expect(await s.closePayout(due!.n, "written as owed", ts)).toBe(false);
+      expect(await s.payouts({ arc, pending: true })).toEqual([]);
+      // the agent's day: 2,500 given already, a promise of 100 made for it; raised to 900 it would be 3,400 of 3,000 (S6)
+      const agent = "raise-" + run;
+      const who = player + "raise";
+      const row = (value: number, state: "given" | "promised") => ({ ts, role: "gamemaster", client: "", agent, player: who, kind: "credits", amount: value, value, source: "quest" as const, state, text: "" });
+      await s.addGift(row(2500, "given"));
+      const n = await s.addGift(row(100, "promised"));
+      expect(await s.raisePromise(n, 900, { agentDay: { since, most: 3000 } }, ts)).toBe(false);
+      expect(await s.raisePromise(n, 400, { agentDay: { since, most: 3000 } }, ts)).toBe(true);
+      expect((await s.gifts({ player: who, states: ["promised"] }))[0]?.value).toBe(400);
+      // a person's own grant counts in no agent's day: its promise is held only by the other limits
+      const own = await s.addGift({ ...row(100, "promised"), agent: undefined, person: "operator" });
+      expect(await s.raisePromise(own, 900, { agentDay: { since, most: 3000 } }, ts)).toBe(true);
+    });
+
     it("counts an offer's whole reservation until quests take it over, or it expires or is refused", async () => {
       const s = await get();
       const now = "2026-12-17T09:00:00.000Z";
@@ -1420,6 +1477,37 @@ describe("store helpers", () => {
     });
     expect(saved.ruleset).toMatchObject({ by: "upgrade" });
     expect(saved.ruleset?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    await s.close();
+  }, 30_000);
+
+  it("drops what was earned and not paid in the old shape, and keeps the rest (migration 51, #392)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "owed.db");
+    const s0 = await openStore({ file: f });
+    const ts = "2026-12-17T09:00:00.000Z";
+    const gift = (state: "promised" | "given") => ({ ts, role: "service", client: "", player: "kira", kind: "credits", amount: 100, value: 100, source: "quest" as const, state, text: "" });
+    const promised = await s0.addGift(gift("promised"));
+    const given = await s0.addGift(gift("given"));
+    for (const k of ["grant:unsettled:kira:abc", "earned:kira:chronicle:700:0", "reward-choice:700", "chronicle:700", "runof:700", "news:edition"]) await s0.kvSet(k, "{}");
+    await s0.addPayout({ player: "kira", arc: "a", phase: 0, rewards: "[]" }, ts);
+    await s0.addPayout({ player: "kira", arc: "a", phase: 1, rewards: "[]" }, ts);
+    await s0.addPayout({ player: "kira", arc: "a", phase: 2, rewards: "[]" }, ts);
+    const [waiting, claimed, done] = await s0.payouts({ arc: "a" });
+    await s0.markPayoutPaid(claimed!.n, "being paid x1y2", ts);
+    await s0.markPayoutPaid(done!.n, "100 credits paid", ts);
+    await s0.close();
+    // as the release before #392 left it: 51 not applied
+    const db = new sqlite.DatabaseSync(f);
+    db.exec("delete from schema_migration where id = 51");
+    db.close();
+    const s = await openStore({ file: f });
+    expect((await s.kvPrefix("")).map((r) => r.k).sort()).toEqual(["news:edition", "runof:700"]);
+    expect((await s.gifts({ player: "kira", states: ["promised", "given", "dropped"] })).map((g) => `${g.n} ${g.state}`).sort()).toEqual([`${given} given`, `${promised} dropped`].sort());
+    const after = await s.payouts({ arc: "a" });
+    expect(after.find((p) => p.n === waiting!.n)?.result).toBe("NOT paid: dropped when the store moved to the owed-rewards ledger (#392)");
+    expect(after.find((p) => p.n === claimed!.n)?.result).toBe("NOT paid: dropped when the store moved to the owed-rewards ledger (#392)");
+    expect(after.find((p) => p.n === done!.n)?.result).toBe("100 credits paid");
+    expect(await s.payouts({ arc: "a", pending: true })).toEqual([]);
     await s.close();
   }, 30_000);
 

@@ -138,7 +138,15 @@ answers the service's `docker exec` calls, and the test decides what the game sa
 - **Two quests in one test need two quest ids** (`world.manyQuests = true`: 700, then 701): what a completed quest
   owes is kept by its id (`earned:<player>:chronicle:<id>:<n>`, #392), so a chain's next quest written with the same
   id 700 pays nothing, as no game ever reuses an object id. A test of a late or lost grant result uses
-  `world.grantLost` and `world.release()` with a short `resultWaitMs`.
+  `world.grantLost` and `world.release()` with a short `resultWaitMs`; edit `world.lostResults` before the release to
+  hand in a result that is wrong (another character, no `ok`). A grant's `result` event carries `player` (the real
+  bridge's `getPlayerName`): one without it is not counted for anybody (#392).
+- **Two services on one store** are two `boot(file)` on the same file: `sharedStore` gives both the same `Store`
+  object, so a test can wrap its methods (`store.atomically`, a slow `budgetGiftSum`, a `markPayoutPaid` that throws
+  once) to put a failure or the other service's step between a check and its write. A race test must make the two
+  steps overlap (each read waits for the other's): two services that take the same rows in the same order never
+  meet in the middle, and the test passes without the fix. Check a regression test by undoing the fix and seeing it
+  fail.
 - **Its clock is one variable of the test file** (`tick` in `drivers/swg-source/story.test.ts`), shared by every
   test after it. A test of what happens later (an arc's schedule, an event's end, the same window a year on) reads
   where it stands (`const T0 = tick`), moves it, calls what the minute's tick calls (`gm.clock()`, `gm.syncHolidays()`,
@@ -190,3 +198,6 @@ answers the service's `docker exec` calls, and the test decides what the game sa
   quest's `rewards`, even `[]`: without it `planRefs` throws, `entryPlanets` swallows that and reads no planets,
   and a check of where the story is played passes for the wrong reason (#497).
 - A page is tried in a browser: skill `gm-web-page`.
+- **SQLite's own busy wait blocks the thread** (`node:sqlite` is synchronous): with two connections to one file in
+  one process, the waiting one holds up the step it waits for, and fails with "database is locked". The store waits
+  for a busy file without blocking (`unbusy` in `packages/core/store.ts`); never set `pragma busy_timeout` (#392).

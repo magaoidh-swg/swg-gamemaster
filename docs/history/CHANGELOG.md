@@ -17,12 +17,19 @@ a release gives that heading its version and starts an empty one.
   the reward caps are held, a roll is never above the character's level: a grant or a chronicle above it is refused, an
   arc's payout rolls at the character's own level and says so. The arc form offers it, with the table from the catalog,
   the rolls and the level, and says what a roll counts as.
-- **Every earned reward is owed until it is paid** (#392). Each reward of a completed chronicle, story quest, arc or
-  event payout is a row of its own with its origin. One the game gave nothing for (a full inventory, a logout) keeps
-  its promise and is paid at the next login or with the new `grant action=pay_owed`; one whose result is not known is
-  read back by its request id before anything is sent again; a paid sibling is never paid again. A reward choice is
-  released for another pick only when the game confirmed nothing was given. `history` lists OWED REWARDS. No
-  backwards compatibility: rewards earned before this release are not migrated.
+- **Every earned reward is owed until it is paid, once** (#392). Each reward of a completed chronicle, story quest, arc
+  or event payout is a row of its own with its origin, written in the same store step as the completion or the payout
+  (the arc's budget checked in that step), so two services on one store, or a failure part way, never pay twice or lose
+  one. Each try is owned by one service process and marked sent after every check, just before it goes. One the game
+  gave nothing for (a full inventory, a logout) keeps its promise and is paid at the next login or with the new
+  `grant action=pay_owed`; one whose result is not known is never sent again nor counted paid by itself: its result is
+  read by request id and checked against the character and its ok, and otherwise only a person's record moves it
+  (`grant action=clear_unsettled outcome=given|not_given`). A held reward is released only by a person, under every
+  policy, for that reward at the worth shown (`pay_owed reward=… worth=…`). The quest after a completed one is written
+  once, in the place of what was reserved for it, and what it can pay above that is budgeted first. `history` lists
+  OWED REWARDS and every try whose result is not known. No backwards compatibility: store migration 51 drops
+  everything earned and not paid before this release (the old claims and owed rows, the quests' records and their
+  choices, every promise still held) and closes every arc and event payout not yet paid as NOT paid.
 - **Window endings after the third trial of bridge 10** (#596): no close and no warning after a handback clean that ended `cleaned` (the clean closed the window; one that `stopped` or `failed` ends no window); a close the service did not send is "closed in the game; the service does not know by whom"; `ask action=close` ends an agent's own question early (an operator's any; never a ticket's, a report's or an offer's), recorded once the game confirms; `world action=remove` refuses war points before any approval; the Writer answers about its own earlier proposals without a hedge; a lease end closes windows within about 40 s, and after a clean no `logout` event is written (the documents say so).
 - **The 0.59.0 cycle's lessons are in the agents' skills** (`gm-workflow`, `gm-checks`, `swg-source-bridge`,
   `swg-source-engine`, `gm-studio`, `gm-web-page`, `gm-in-game-test`): worktrees, no auto-merge, the dev checklist

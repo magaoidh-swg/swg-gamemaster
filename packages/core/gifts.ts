@@ -11,6 +11,8 @@ import { aboveTable, creditValue, dayStart, insideFloor, mostValuable, overBudge
 import type { Gift, GiftFilter, GiftSource, Store, StoryStartKey, StoryStartLimits } from "./store.js";
 
 export const UNSETTLED_GRANT_PREFIX = "grant:unsettled:";
+/** The rows of what characters are owed (drivers/swg-source/earned.ts `EARNED_ROW`, #392). */
+export const EARNED_ROW_PREFIX = "earned:";
 
 export interface LootOutcome {
   unitValue: number;
@@ -25,24 +27,24 @@ export interface UnsettledGrant {
   item: GiftItem;
   promise?: number;
   loot?: { level: number; outcomes: Readonly<Record<string, LootOutcome>> };
-  /** An earned reward's claim (#392): where the reward comes from (earned.ts), which keys the claim instead of what it gives. */
-  origin?: string;
   /** Written just before the request goes to the game: a claim without it was never sent, and is released (#392). */
   sent?: true;
-  /** An earned reward's (#392): the promise is the reward's own, kept when nothing was given so it is paid later. */
-  keep?: true;
-  /**
-   * An earned reward's try that the game answered (#392): kept until the reward's own row says so, so that a stop between
-   * the two never sends it again. Not unsettled: the lists of unsettled grants leave it out.
-   */
-  settled?: { status: "delivered" | "partly"; text: string; made?: number; of?: number; note?: string };
 }
 
 /** The web gift lists show which promises are awaiting a grant result and give the request id. */
 export async function giftsWithRequests(store: Store, gifts: Gift[]): Promise<Array<Gift & { unsettledRequest?: string }>> {
   if (!gifts.some((gift) => gift.state === "promised")) return gifts;
-  const claims = (await store.kvPrefix(UNSETTLED_GRANT_PREFIX)).map(({ v }) => JSON.parse(v) as UnsettledGrant).filter((g) => !g.settled);
-  const byPromise = new Map(claims.map(({ promise, id }) => [promise, id]));
+  const claims = (await store.kvPrefix(UNSETTLED_GRANT_PREFIX)).map(({ v }) => JSON.parse(v) as UnsettledGrant);
+  // an owed reward's try whose result is not known is on its own ledger row (drivers/swg-source/earned.ts, #392)
+  const owed = (await store.kvPrefix(EARNED_ROW_PREFIX)).flatMap(({ v }) => {
+    try {
+      const e = JSON.parse(v) as { state?: string; attempt?: { id?: string; sent?: string }; from?: { promise?: number } };
+      return e.state === "paying" && e.attempt?.sent && e.attempt.id && e.from?.promise !== undefined ? [{ promise: e.from.promise, id: e.attempt.id }] : [];
+    } catch {
+      return [];
+    }
+  });
+  const byPromise = new Map([...claims, ...owed].map(({ promise, id }) => [promise, id]));
   const byRef = new Map(claims.map(({ id }) => [`grant:${id}`, id]));
   return gifts.map((gift) => {
     const request = gift.state === "promised" ? byPromise.get(gift.n) ?? byRef.get(gift.ref ?? "") : undefined;

@@ -48,6 +48,7 @@ import {
   parseAvatars,
   parseEnumerate,
   type GameServerRow,
+  NotSent,
   readOnlyQuery,
   Refusal,
   replayOnline,
@@ -585,7 +586,12 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
   }
 
   async function bridgeOnce(method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal, target = "any"): Promise<BridgeReply> {
-    await requireRunning(signal);
+    // a game that is not running, or cannot be asked, was sent nothing: said so for certain (#392)
+    try {
+      await requireRunning(signal);
+    } catch (e) {
+      throw e instanceof NotSent ? e : new NotSent(e instanceof Error ? e.message : String(e), e instanceof Refusal ? e.code : 3);
+    }
     const { id: wanted, ...rest } = params;
     const id = typeof wanted === "string" && REQUEST_ID.test(wanted) ? wanted : newId();
     const line = bridgeLine(method, encodeQuery({ id, ...rest }), target);
