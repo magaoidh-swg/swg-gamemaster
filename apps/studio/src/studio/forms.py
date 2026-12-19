@@ -584,13 +584,14 @@ def form_rules(page: PageTools) -> str:
             + ", ".join(sorted(page.names - MOVES - {FILTER_TOOL}))
             + ". You hold no tool that saves on this turn: the person reads the form, edits it and saves it.",
             *moves_rules(page),
-            "- Look up what you need in the game and the lore first, as always. Never invent a name.",
+            "- Look up what you need in the game and the lore first, as always. Never invent the name of an existing"
+            " person, place or thing. If asked for a new tell name on its form, you may suggest an unused name.",
             "- A form tool answers with the form read back, or with what was refused and why. A refused value is not"
             " in the form: fix it and set it again.",
             "- A row of the form (a phase, a world change) is named by its number in the form read back: 1 is the"
             " first. The numbers move when a row is added before another or removed: read them from the newest answer.",
             "- Set only what the person asked for; leave the other fields as they are.",
-            "- End with one or two sentences: what you set, and what you could not.",
+            "- End with one or two sentences: what you set or proposed, and what you could not.",
             FORM_IS_SHOWN,
         ]
     )
@@ -598,8 +599,8 @@ def form_rules(page: PageTools) -> str:
 
 # A form's turn that ends on a tool call says nothing to the person: the Writer is asked once for its closing words.
 FORM_CLOSING = (
-    "You have not told the person anything since your last tool call. Say in one or two sentences what you set in"
-    " the form, and what was refused or could not be done. Call no tool."
+    "You have not told the person anything since your last tool call. Say in one or two sentences what you set or"
+    " proposed in the form, and what was refused or could not be done. Call no tool."
 )
 PAGE_CLOSING = (
     "You have not told the person anything since your last tool call. Say in one or two sentences what you did and"

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useLocation } from "react-router";
 import { Lock } from "lucide-react";
 import { toast } from "sonner";
+import { PageFormLines, usePageForm } from "@/components/page-form";
 import { Empty, Section } from "@/components/rows";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -15,21 +16,35 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAgain } from "@/components/password-again";
 import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
-import { agentOfAnchor, agentToolsId, changedLine, groupChange, groupedTools, keptLine, toolChange, toolsCount, type AgentToolsAgent, type AgentToolsView, type ToolsChange } from "@/lib/agent-tools";
+import { agentOfAnchor, agentToolsId, canProposeToolRestore, changedLine, groupChange, groupedTools, keptLine, toolChange, toolsCount, type AgentToolsAgent, type AgentToolsView, type ToolsChange } from "@/lib/agent-tools";
 import { anchorOf } from "@/lib/anchor";
 import { api } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import { restoreToolForm } from "@/lib/plain-forms";
 import { roleWord } from "@/lib/team";
 
 /** One agent's tools under their headings: a filter, a checkbox for each tool, and all or none of a heading. */
-function ToolList({ view, agent, name, busy, save }: { view: AgentToolsView; agent: AgentToolsAgent; name: string; busy: boolean; save: (change: ToolsChange) => void }) {
+function ToolList({ view, agent, name, busy, save }: { view: AgentToolsView; agent: AgentToolsAgent; name: string; busy: boolean; save: (change: ToolsChange) => Promise<boolean> }) {
   const [filter, setFilter] = useState("");
   const groups = groupedTools(view, agent, filter);
   const editable = view.actions;
+  const form = restoreToolForm(agent.mode, agent.tools);
+  const values = { tool: "off" };
+  const writer = usePageForm(form, values, () => undefined, {
+    on: canProposeToolRestore(view, agent.mode),
+    saved: values,
+    fresh: async () => {
+      const current = await api.agentTools();
+      const tools = current.held && current.actions ? current.agents.find((a) => a.mode === agent.mode)?.tools : undefined;
+      return { form: restoreToolForm(agent.mode, tools ?? []), saved: values };
+    },
+    use: async ({ tool }) => tool ? save(toolChange({ name: tool }, true)) : false,
+  });
   return (
     <div id={`${agentToolsId(agent.mode)}-list`} className="mt-3 flex flex-col gap-4">
       <Input type="search" className="max-w-xs" aria-label={`Filter the tools of ${name}`} placeholder="Filter, for example grant" value={filter} onChange={(e) => setFilter(e.target.value)} />
+      <PageFormLines form={form} writer={writer} />
       {groups.length ? (
         groups.map((g) => {
           // a heading and a tool can share a word (the tool "world" under World changes): each id says which it is
@@ -94,12 +109,12 @@ function ToolList({ view, agent, name, busy, save }: { view: AgentToolsView; age
 }
 
 /**
- * The section of the Rules page. `profile`: the server's profile as the page has it now, so that the choices are read
- * again when it changes. Under a profile other than Custom it is one line, and only while a choice is kept.
+ * The open list and its tool settings determine which form Rules lends to the Writer.
+ * Read the settings again whenever the server's profile changes.
  */
-export function AgentToolsSection({ profile }: { profile: string }) {
-  const loaded = useLoad(() => api.agentTools().catch(() => undefined), [profile]);
-  const [saved, setSaved] = useState<AgentToolsView>();
+export function useAgentTools(profile: string | undefined) {
+  const loaded = useLoad(() => profile ? api.agentTools().catch(() => undefined) : Promise.resolve(undefined), [profile], { keyed: true });
+  const [saved, setSaved] = useState<{ profile: string | undefined; view: AgentToolsView }>();
   useEffect(() => setSaved(undefined), [loaded.data]);
   const again = useAgain();
   const [busy, setBusy] = useState(false);
@@ -109,7 +124,26 @@ export function AgentToolsSection({ profile }: { profile: string }) {
     const named = agentOfAnchor(anchorOf(hash));
     if (named) setOpen(named);
   }, [hash]);
-  const view = saved ?? loaded.data;
+  const view = saved && saved.profile === profile ? saved.view : loaded.data;
+  const save = async (mode: string, change: ToolsChange) => {
+    setBusy(true);
+    try {
+      const v = await again((password) => api.saveAgentTools(mode, { ...change, ...(password ? { password } : {}) }));
+      setSaved({ profile, view: v });
+      toast.success(v.line ? `${v.line}.` : "Saved.");
+      return true;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { view, open, setOpen, busy, save };
+}
+
+/** Under a profile other than Custom, show only a line about any kept tool settings. */
+export function AgentToolsSection({ view, open, setOpen, busy, save }: ReturnType<typeof useAgentTools>) {
   useScrollToHash(Boolean(view?.held));
   if (!view) return null;
   const kept = keptLine(view);
@@ -120,17 +154,6 @@ export function AgentToolsSection({ profile }: { profile: string }) {
       </Section>
     ) : null;
   }
-  const save = async (mode: string, change: ToolsChange) => {
-    setBusy(true);
-    try {
-      const v = await again((password) => api.saveAgentTools(mode, { ...change, ...(password ? { password } : {}) }));
-      setSaved(v);
-      toast.success(v.line ? `${v.line}.` : "Saved.");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    }
-    setBusy(false);
-  };
   return (
     <section id="agent-tools" className="flex scroll-mt-4 flex-col gap-2">
       <h2 className="text-sm font-medium text-muted-foreground">Agents&apos; tools</h2>
@@ -155,7 +178,7 @@ export function AgentToolsSection({ profile }: { profile: string }) {
                     {shown ? "Hide tools" : view.actions ? "Choose tools" : "Show tools"}
                   </Button>
                 </div>
-                {shown ? <ToolList view={view} agent={a} name={name} busy={busy} save={(change) => void save(a.mode, change)} /> : null}
+                {shown ? <ToolList view={view} agent={a} name={name} busy={busy} save={(change) => save(a.mode, change)} /> : null}
               </div>
             );
           })}

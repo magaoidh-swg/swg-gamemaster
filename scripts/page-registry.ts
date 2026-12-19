@@ -6,7 +6,7 @@ import { newsTool } from "../apps/web/src/lib/news-form";
 import { registry as pages } from "../apps/web/src/lib/page-context";
 import { fillTool } from "../apps/web/src/lib/page-form";
 import { PAGE_TOOLS } from "../apps/web/src/lib/page-tools";
-import { agentsDefinition, datesForm, nameForm, rulesForm, settingsDefinition, ticketForm } from "../apps/web/src/lib/plain-forms";
+import { agentsDefinition, datesForm, nameForm, restoreToolForm, rulesForm, settingsDefinition, ticketForm } from "../apps/web/src/lib/plain-forms";
 import { setStoryTool } from "../apps/web/src/lib/story-tools";
 import { suggestedFields, suggestFieldTool } from "../apps/web/src/lib/suggest";
 import { NEWS_PLANETS } from "../apps/web/src/lib/words";
@@ -26,7 +26,7 @@ export function registry() {
   const forms = Object.fromEntries(LORE_KINDS.map((kind) => [
     kind, specs([setFieldsTool(kind), ...(kind === "story" ? [story] : []), ...(kind === "arc" ? arcTools() : [])]),
   ]));
-  for (const form of [nameForm(), settingsDefinition(), agentsDefinition(), datesForm("arc"), ticketForm("1", true), rules]) {
+  for (const form of [nameForm(), settingsDefinition(), agentsDefinition(), datesForm("arc"), ticketForm("1", true), rules, restoreToolForm("support", [])]) {
     forms[form.kind] = specs([fillTool(form)]);
   }
   forms.news = specs([newsTool(NEWS_PLANETS)]);

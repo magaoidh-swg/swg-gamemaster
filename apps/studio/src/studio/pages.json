@@ -51,7 +51,7 @@
         "set_filter"
       ],
       "forms": {
-        "ticket": "The answer to this ticket: a note added to it, or how it is closed (closed as, and a summary of what was wrong, checked and done). You write the note and the summary into the form; how it ended is shown to the person as a proposal. Nothing is added or closed by you: the person presses Add note or Close"
+        "ticket": "The answer to this ticket: propose a note, or how it is closed (closed as, and a summary of what was wrong, checked and done). Use fills the draft. The person presses Add the note or Close the ticket to submit it"
       }
     },
     "/arcs": {
@@ -239,7 +239,7 @@
         "set_filter"
       ],
       "forms": {
-        "arc_dates": "The dates of one arc on the roadmap: not before, start by and end by. Every date you give is shown to the person as a proposal beside the saved one: nothing changes in the form until they press Use, and nothing is saved by you: the person presses Save"
+        "arc_dates": "The dates of one arc on the roadmap: not before, start by and end by. Give the dates that should change together in one call. Use fills those date fields together. The person presses Save the dates and uses the existing scheduling and approval controls"
       }
     },
     "/agents": {
@@ -278,7 +278,8 @@
         "set_filter"
       ],
       "forms": {
-        "rules": "The server's Rules: what the Game master may do because a player asked, by switch. A switch you would turn on loosens the server: it is shown to the person as a proposal, and nothing changes until they press Use, which asks for the password again where the page asks for it"
+        "rules": "The server's Rules: what the Game master may do because a player asked, by switch. A switch you would turn on loosens the server: it is shown to the person as a proposal, and nothing changes until they press Use, which asks for the password again where the page asks for it",
+        "agent_tools": "The open agent's tools under Custom. Propose switching one tool back on by its id in the tool field. The person presses Use and confirms with the password where the page asks for it"
       }
     },
     "/activity": {
@@ -3212,7 +3213,7 @@
     },
     "name": {
       "fill_form": {
-        "description": "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only free text (a note, a greeting, a summary) is set in the form; every other value (a number, a date, a list, a switch, a choice) is shown to the person as a proposal beside the saved value, and the form keeps its value until they press Use. Give only the fields to change.",
+        "description": "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only values the form allows to be set directly go into the draft. Proposed values are shown beside the saved values and the form keeps its value until the person presses Use. Give only the fields to change.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -3315,7 +3316,7 @@
     },
     "settings": {
       "fill_form": {
-        "description": "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only free text (a note, a greeting, a summary) is set in the form; every other value (a number, a date, a list, a switch, a choice) is shown to the person as a proposal beside the saved value, and the form keeps its value until they press Use. Give only the fields to change.",
+        "description": "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only values the form allows to be set directly go into the draft. Proposed values are shown beside the saved values and the form keeps its value until the person presses Use. Give only the fields to change.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -3547,7 +3548,7 @@
     },
     "agents": {
       "fill_form": {
-        "description": "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only free text (a note, a greeting, a summary) is set in the form; every other value (a number, a date, a list, a switch, a choice) is shown to the person as a proposal beside the saved value, and the form keeps its value until they press Use. Give only the fields to change.",
+        "description": "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only values the form allows to be set directly go into the draft. Proposed values are shown beside the saved values and the form keeps its value until the person presses Use. Give only the fields to change.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -3636,7 +3637,7 @@
     },
     "arc_dates": {
       "fill_form": {
-        "description": "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only free text (a note, a greeting, a summary) is set in the form; every other value (a number, a date, a list, a switch, a choice) is shown to the person as a proposal beside the saved value, and the form keeps its value until they press Use. Give only the fields to change.",
+        "description": "Proposes values for the form the person has open. Nothing changes until they press Use. Give only the fields to change.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -3662,14 +3663,14 @@
     },
     "ticket": {
       "fill_form": {
-        "description": "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only free text (a note, a greeting, a summary) is set in the form; every other value (a number, a date, a list, a switch, a choice) is shown to the person as a proposal beside the saved value, and the form keeps its value until they press Use. Give only the fields to change.",
+        "description": "Proposes values for the form the person has open. Nothing changes until they press Use. Give only the fields to change.",
         "parameters": {
           "type": "object",
           "properties": {
             "note": {
               "type": "string",
               "maxLength": 2000,
-              "description": "Note"
+              "description": "Note (proposed to the person, not set)"
             },
             "closed_as": {
               "type": "string",
@@ -3684,7 +3685,7 @@
             "summary": {
               "type": "string",
               "maxLength": 2000,
-              "description": "Summary"
+              "description": "Summary (proposed to the person, not set)"
             }
           },
           "additionalProperties": false
@@ -3693,7 +3694,7 @@
     },
     "rules": {
       "fill_form": {
-        "description": "Proposes values for the form the person has open: each is shown beside its field, and nothing changes until they press Use. Give only the fields to change.",
+        "description": "Proposes values for the form the person has open. Nothing changes until they press Use. Give only the fields to change.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -3797,6 +3798,22 @@
                 "free"
               ],
               "description": "Who may be put on the test list (proposed to the person, not set): held (Held), free (As any setting (looser))"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "agent_tools": {
+      "fill_form": {
+        "description": "Proposes values for the form the person has open. Nothing changes until they press Use. Give only the fields to change.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "Tool to switch back on (proposed to the person, not set)"
             }
           },
           "additionalProperties": false

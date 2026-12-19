@@ -194,8 +194,7 @@ function TicketActions({ d, onChanged }: { d: TicketDetail; onChanged: () => voi
   const [as, setAs] = useState<ClosedAs>("not_a_fault");
   const [summary, setSummary] = useState("");
   const [busy, setBusy] = useState(false);
-  // the Writer can write the note and the summary for the person, who adds or closes it themselves; how it ended it
-  // proposes (lib/plain-forms.ts, #481). The page keys this by the ticket: nothing carries over to another one.
+  // Use fills the draft. The person still adds the note or closes the ticket with the page's own button.
   const form = ticketForm(String(d.ticket.id), d.ticket.state !== "closed");
   const writer = usePageForm(
     form,
@@ -223,9 +222,6 @@ function TicketActions({ d, onChanged }: { d: TicketDetail; onChanged: () => voi
   };
   return (
     <div className="grid gap-3 md:grid-cols-2">
-      <div className="md:col-span-2">
-        <PageFormLines form={form} writer={writer} />
-      </div>
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Add a note</CardTitle>
@@ -233,6 +229,7 @@ function TicketActions({ d, onChanged }: { d: TicketDetail; onChanged: () => voi
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
           <Textarea aria-label="Note" rows={3} maxLength={2000} placeholder="What you know, or what the agent should do next" value={note} onChange={(e) => setNote(e.target.value)} />
+          <PageFormLines form={form} writer={writer} only={["note"]} />
           <div>
             <Button size="sm" disabled={busy || !note.trim()} onClick={() => run(() => api.noteTicket(d.ticket.id, note.trim()), "Note added.", () => setNote(""))}>
               Add the note
@@ -262,6 +259,7 @@ function TicketActions({ d, onChanged }: { d: TicketDetail; onChanged: () => voi
               </SelectContent>
             </Select>
             <Textarea aria-label="Summary" rows={3} maxLength={2000} placeholder="What was wrong, what was checked, what was done" value={summary} onChange={(e) => setSummary(e.target.value)} />
+            <PageFormLines form={form} writer={writer} only={["closed_as", "summary"]} />
             <div>
               <Button size="sm" variant="outline" disabled={busy || !summary.trim()} onClick={() => run(() => api.closeTicket(d.ticket.id, as, summary.trim()), `Ticket ${d.ticket.id} is closed.`, () => setSummary(""))}>
                 Close the ticket

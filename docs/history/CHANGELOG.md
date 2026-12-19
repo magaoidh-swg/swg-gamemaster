@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Review more Writer proposals** (#481). Ticket notes and closing text wait for Use before they fill the draft. Roadmap dates for an arc can be used together. Proposed tell names go through the same format check as typed ones. Rules can propose restoring an agent tool through the existing password check.
+
 - **GM bridge 10 is published** as the release
   [`gm-bridge-10`](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-10) of swgsource-dsrc, for
   service 0.59.0 (#212). Its chat server patch is cut from the src fork's `bridge-src` branch: the upstream base and

@@ -886,6 +886,90 @@ AGENTS_PAGE = {"route": "/agents", "shows": [], "tools": sorted(TICKET_TOOLS)}
 NAME_FORM = {"kind": "name", "entry": "O'Brien", "fields": {"access": "staff", "on": "on", "greeting": GREETING_ORDER}}
 
 
+PROPOSAL_FORMS = (
+    ("/agents", "name", None, {"name": "Trailguide"}, {"name": ""}),
+    ("/tickets/:id", "ticket", "12", {"note": "We checked the log."}, {"note": ""}),
+    (
+        "/roadmap/:id",
+        "arc_dates",
+        "the-raids",
+        {"not_before": "2027-05-01", "start_by": "2027-05-10", "end_by": "2027-05-30"},
+        {"not_before": "2027-03-01", "start_by": "2027-03-10", "end_by": "2027-04-30"},
+    ),
+    ("/rules", "agent_tools", "support", {"tool": "catalog"}, {"tool": "off"}),
+)
+
+
+@pytest.mark.parametrize(("route", "kind", "entry", "values", "_fields"), PROPOSAL_FORMS)
+def test_draft_proposal_schemas_are_bound_to_their_routes(route, kind, entry, values, _fields) -> None:
+    form = FormState(kind=kind, entry=entry)
+    schema = offered(["fill_form"], PageState(route=route, entry=entry), form)["fill_form"].parameters
+    assert schema["additionalProperties"] is False
+    props = cast("dict[str, dict[str, Any]]", schema["properties"])
+    for field in values:
+        assert props[field]["type"] == "string"
+        assert "proposed to the person, not set" in props[field]["description"]
+    assert set(props).isdisjoint({"password", "api_key", "token"})
+    if kind == "ticket":
+        assert props["note"]["maxLength"] == props["summary"]["maxLength"] == 2000
+        assert "proposed to the person, not set" in props["summary"]["description"]
+    if kind == "arc_dates":
+        assert set(props) == set(values)
+        assert all(re.fullmatch(prop["pattern"], "2027-05-01") for prop in props.values())
+    if kind == "name":
+        assert props["name"]["maxLength"] == 40
+        assert offered(["fill_form"], PageState(route="/tells"), form)
+    routes = {"/agents", "/tickets/:id", "/roadmap/:id", "/rules", "/settings"}
+    if kind == "agent_tools":
+        routes.add("/tells")
+    for elsewhere in routes - {route}:
+        with pytest.raises(FormToolRefused, match=re.escape(f"{kind}: not a form the page {elsewhere} holds")):
+            offered(["fill_form"], PageState(route=elsewhere), form)
+
+
+@needs_database
+@pytest.mark.parametrize(
+    ("page", "route", "kind", "entry", "values", "fields"),
+    [
+        pytest.param(
+            ([Step(tool="fill_form", args=values), Step(text="I proposed a draft.")], 30.0),
+            route,
+            kind,
+            entry,
+            values,
+            fields,
+            id=kind,
+        )
+        for route, kind, entry, values, fields in PROPOSAL_FORMS
+    ],
+    indirect=["page"],
+)
+async def test_the_writer_proposes_drafts_from_their_own_pages(page: Page, route, kind, entry, values, fields) -> None:
+    example_secret = "sk-" + "simulated" * 4
+    form = {"kind": kind, "entry": entry, "fields": {**fields, "api_key": example_secret}}
+    ask = {
+        "tools": {"fill_form": {"parameters": {"properties": {"password": {}}}}},
+        "form": form,
+        "page": {"route": route, "entry": entry if route.endswith("/:id") else None},
+    }
+    first = await page.ask("Propose a draft for this form.", **ask)
+    assert first.status_code == 200
+    assert [(call["toolName"], call["toolCallId"]) for call in of(first.text, "b")] == [("fill_form", "t1")]
+    assert json.loads("".join(delta["argsTextDelta"] for delta in of(first.text, "c"))) == values
+    prompt = page.model.prompts[0]
+    assert {spec["name"] for spec in prompt["specs"]} == {"fill_form", "lore"}
+    assert set(fields) <= form_in(prompt)["fields"].keys()
+    schema = next(spec["inputSchema"]["json"] for spec in prompt["specs"] if spec["name"] == "fill_form")
+    assert "password" not in schema["properties"]
+    proposal = {"form": kind, "entry": entry, "values": values}
+    last = await page.answer("t1", "Page proposal: " + json.dumps(proposal), "text", "fill_form", **ask)
+    assert last.status_code == 200
+    assert "".join(of(last.text, "0")).startswith("I proposed a draft.")
+    assert all(example_secret not in json.dumps(prompt) for prompt in page.model.prompts)
+    parts = (await page.stored())[-1]["parts"]
+    assert {"type": "page-proposal", "proposal": proposal} in parts
+
+
 @needs_database
 @script(
     Step(tool="open_page", args={"page": "/agents"}),
@@ -981,7 +1065,8 @@ def test_a_form_kind_is_bound_to_its_route_as_the_tools_are() -> None:
     rules = PageState(route="/rules")
     settings = PageState(route="/settings")
     with pytest.raises(
-        FormToolRefused, match=re.escape("settings: not a form the page /rules holds. Its forms are: rules.")
+        FormToolRefused,
+        match=re.escape("settings: not a form the page /rules holds. Its forms are: agent_tools, rules."),
     ):
         offered(["fill_form"], rules, FormState.model_validate(SETTINGS_FORM))
     with pytest.raises(

@@ -28,6 +28,10 @@ export interface PlainField {
    * provider the Writer never proposes (Ollama). The proposal line and the form read back use it.
    */
   shown?: Readonly<Record<string, string>>;
+  /** Extra context for the Writer when reading this field's current value. */
+  readAs?: string;
+  /** A proposal that describes an action in its own words. */
+  proposalText?: (value: string) => string;
   /** A text's most characters; a number's highest value. */
   max?: number;
   /** A number's lowest value. */
@@ -67,7 +71,7 @@ export interface PlainForm {
   /** The entry it changes, when it is one entry's: an arc's id, a ticket's number, a name. */
   entry?: string;
   fields: readonly PlainField[];
-  /** Every change of this form is saved as it is made: nothing is set, everything is proposed. */
+  /** Every change of this form is proposed, including free text. */
   proposeOnly?: boolean;
 }
 
@@ -75,6 +79,9 @@ export interface PlainForm {
 export type Filled = { ok: true; values: Record<string, string>; set: string[]; proposed: Record<string, string> } | { ok: false; problems: string[] };
 
 const SWITCH = ["on", "off"] as const;
+
+/** Match textarea line endings and strip invisible controls from proposed values. */
+const proposalValue = (value: string): string => value.replace(/\r\n?/g, "\n").replace(/[\p{Default_Ignorable_Code_Point}\x00-\x08\x0b-\x1f\x7f-\x9f]/gu, "");
 
 /** The day a YYYY-MM-DD names, written back: another text for a day that does not exist (the 30th of February). */
 function dayOf(value: string): string | undefined {
@@ -112,8 +119,8 @@ export function fillTool(form: PlainForm): FormTool {
   return {
     name: FILL,
     description: form.proposeOnly
-      ? "Proposes values for the form the person has open: each is shown beside its field, and nothing changes until they press Use. Give only the fields to change."
-      : "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only free text (a note, a greeting, a summary) is set in the form; every other value (a number, a date, a list, a switch, a choice) is shown to the person as a proposal beside the saved value, and the form keeps its value until they press Use. Give only the fields to change.",
+      ? "Proposes values for the form the person has open. Nothing changes until they press Use. Give only the fields to change."
+      : "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only values the form allows to be set directly go into the draft. Proposed values are shown beside the saved values and the form keeps its value until the person presses Use. Give only the fields to change.",
     parameters: { type: "object", properties: Object.fromEntries(form.fields.map((f) => [f.name, schemaOf(form, f)])), additionalProperties: false },
   };
 }
@@ -158,17 +165,19 @@ export function fill(form: PlainForm, now: Readonly<Record<string, string>>, sav
       problems.push(`${name} is not a field of this form: its fields are ${form.fields.map((f) => f.name).join(", ")}`);
       continue;
     }
-    const value = typeof raw === "boolean" ? (raw ? "on" : "off") : typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw : undefined;
-    if (value === undefined) {
+    const supplied = typeof raw === "boolean" ? (raw ? "on" : "off") : typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw : undefined;
+    if (supplied === undefined) {
       problems.push(`${field.label} is text`);
       continue;
     }
+    const direct = setsDirectly(form, field, supplied, saved[name] ?? "");
+    const value = direct ? supplied : proposalValue(supplied);
     const wrong = shapeProblem(field, value);
     if (wrong) {
       problems.push(wrong);
       continue;
     }
-    if (setsDirectly(form, field, value, saved[name] ?? "")) {
+    if (direct) {
       next[name] = value;
       set.push(name);
     } else proposed[name] = value;
@@ -210,7 +219,7 @@ function valueWords(field: PlainField, value: string): string {
 
 /** The form read back: a line for each field. */
 export function readBack(form: PlainForm, values: Readonly<Record<string, string>>): string[] {
-  return form.fields.map((f) => `- ${f.name}: ${valueWords(f, values[f.name] ?? "")}`);
+  return form.fields.map((f) => `- ${f.name}: ${f.readAs ?? valueWords(f, values[f.name] ?? "")}`);
 }
 
 /** A problem as a clause of the one sentence a refusal is: no full stop of its own, and none between its parts. */
@@ -234,7 +243,7 @@ export function fillAnswer(form: PlainForm, filled: Filled): string {
 }
 
 /** The fields of the form as the Studio is told them (`form.fields`): each value as text. */
-export const shownFields = (form: PlainForm, values: Readonly<Record<string, string>>): Record<string, string> => Object.fromEntries(form.fields.map((f) => [f.name, values[f.name] ?? ""]));
+export const shownFields = (form: PlainForm, values: Readonly<Record<string, string>>): Record<string, string> => Object.fromEntries(form.fields.map((f) => [f.name, f.readAs ?? values[f.name] ?? ""]));
 
 // What the Writer did in a form, as the page holds it (components/page-form.tsx keeps it in React state; the rules are
 // here, so that they are tested as they are). A proposal is one group's (a job's provider, model and effort together),
