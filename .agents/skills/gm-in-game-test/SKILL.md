@@ -59,10 +59,10 @@ evidence.
   record (one Studio conversation, for the Writer's thinking), count what is there before, make
   the one thing, and remove it through the page by its full name (`Delete <its title>`), then
   count again. A script that pressed "the delete button" a second time, taking it for a
-  confirmation, deleted the only other conversation on a deployed Studio; it was put back from
-  the backup taken before the deploy. The page's `DELETE` route answers 403 to a request that
-  is not the page's own, so a script cannot use it. Take the backup before the first check, not
-  only before the deploy.
+  confirmation, deleted the only other conversation on a deployed Studio. The page's `DELETE`
+  route answers 403 to a request that is not the page's own, so a script cannot use it. A deploy
+  or a test on a game master needs no backup first: it is early development with one user. A
+  reset of the store is an allowed step that the deploy note states.
 - **Do not explore with `eval`.** A datatable call on the wrong file stopped a planet's game
   server ([why](../../../docs/knowledge/bad-input-stops-the-process.md)). Read files.
 - **Nothing that names a real server or player leaves the test**: no address, no server name, no

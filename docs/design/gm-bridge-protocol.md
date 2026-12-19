@@ -1889,31 +1889,20 @@ Two numbers, both in `script/gm/gm_bridge.java`, and both in the `hello` reply.
 | 9 | `timer_close` (issue #396). Answers of existing verbs: `quest action=signal` and the waiting steps in `quest action=status` (issue #391); `narrate how=timer` (issue #396); `world action=gcw_status` (issue #499); `news set` takes `ttl` and `stamp`, the edition ends by itself, and `news action=get` (issues #394, #407, #395). Not in a game yet | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 27 |
 | 10 | `lease` (issues #539, #540), `interest` (issues #556, #558), `effect` (issue #542), `handback` (issue #540). Answers of existing verbs: without the lease no player observation is written and `world place`, `lair place`, `scene`, `prop` and `spawn` refuse, and what they placed removes itself; `actor do=react` takes `only`, `then=attack` needs it, and an actor writes `held` (issue #549); the NewsNet call-out (issue #395); `hello` answers `lease= leaseLeft= interestCap= reserved=` (issue #538). The game reserves the names `gm` and `support` only. Also: the request id and the query's length are enforced, a player name with a space is refused, a player verb checks the player again as it runs, the actor takes only the fields of its action, placements refuse what the game saves and numbers that are not whole, and `handback` pages (`from=`, `more=`). Then: `chronicle` takes perform relics and `gm.gm_chronicle` completes them (issue #393), `grant kind=loot` (issue #392), `world action=read` (issue #557), and `hello` answers `chroniclePerform=1 lootGrant=1`. Then (issue #566): what `spawn`, `scene`, `world kind=npc` and `lair` place gives no loot unless `loot=stock` and the game's own experience unless `xp=none`, and `loot=stock` answers what the game will give; a lair's creatures are marked as they are made by `gm.gm_lair`, the stock lair script the lair's `poi.script` names; `world kind=object` and `prop` refuse a template with scripts of its own unless `scripts=keep`, saying that its scripts ran; `handback action=clean` with a player is one job that keeps its own place, reads everything again and only then detaches the observer, and without a player turns handback mode on for the game server that received it alone, queuing its characters ten a second, its jobs stamped with the mode's id, with a `handback` event for each, and `action=resume` ends it; the observers do no work without the lease; the NewsNet call-out remembers the last eight distinct stamps; `hello` answers `scripted=refuse` in place of `detached=1`, and `payout=loot:none,xp:stock handbackClean=1 handbackMode=`. Then (issue #566): every `ask` window has a time of its own (`seconds`, 1 to 3600, default 3600) and is closed at it, at the end of the lease it was opened under and at a handback clean, and answers only before its end under its live lease; `ask action=close`; while a handback clean runs `ask` and `narrate how=timer` open nothing, and the countdown bar closes at its lease's end and at a clean; `gcw_status` names the points granted and not yet counted (` pending=`); `hello` answers `askEnds=1 gcwPending=1`. Then: `ask` and `narrate how=timer` open nothing on a game server process that holds no live lease, and say so in a failed result (`ask: this game server holds no live lease; no window opens`, `narrate: …`); `hello` answers `leaseOpens=1`. Not in a game yet | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull requests 31, 32, 33, 34 and 35 |
 
-**Bridge 10 needs a service that speaks it: deploy the service first.** A game running bridge 10
-beside a service that does not hold the lease writes no player observation at all (no `login`,
-`logout`, `survey`, `report`, `chronicle`, `prop`, `scene` or `interest` event) and refuses every
-placement (`world place`, `lair place`, `scene`, `prop`, `spawn`: not leased). A service built for
-bridge 9 sends no `lease` and its attack reactions carry no `only`, which bridge 10 refuses
-(`then=attack needs only`). So the order of a release is fixed:
-
-1. **The service first**, a release that renews the lease on every game server process (each pid
-   of `game enumerate`, and a new one as it appears), sends `only` with every attack reaction, and
-   has the bridge 10 entries of `BRIDGE_SINCE` and `BRIDGE_ANSWERS_SINCE`. That service speaks
-   bridge 10 only. Beside the bridge 9 game for the minutes until the game image follows, it sends
-   nothing but `hello`, `ping` and `whois` (every other send is refused with one sentence, [the
-   service's promises](#what-the-service-promises-bridge-10)), and its pages, `status` and
-   `--bridge-check` say the game must run bridge 10.
-2. **Then the game image** with bridge 10, in the same pass.
-
-Never the game image before the service.
+**Bridge 10 needs a service that speaks it: deploy the service and the game image together, in one
+pass, with nobody online.** A game running bridge 10 beside a service that does not hold the lease
+writes no player observation at all (no `login`, `logout`, `survey`, `report`, `chronicle`, `prop`,
+`scene` or `interest` event) and refuses every placement (`world place`, `lair place`, `scene`,
+`prop`, `spawn`: not leased). An older service does not know a newer bridge. Since service 0.59.0
+the service refuses most bridge calls when the game's `hello` lacks a mark it requires
+(`askEnds`, `gcwPending`, `leaseOpens`). When the bridge changed, neither side goes out alone.
 
 **The final marks of bridge 10 (`askEnds=1 gcwPending=1 leaseOpens=1`, issue #566): the service and the game
-image are deployed together, in one pass.** The service requires all three. While the game's bridge lacks one, it
-refuses every bridge send other than `hello`, `ping`, `whois`, status and the lease's renewal, in one sentence that
-names what is missing (`finalTenLacks`, `drivers/swg-source/hello.ts`), and its pages, `status` and
-`--bridge-check` say so. So the release of a service that needs a mark and the game image that has it go out in the
-same pass, the service first and the game image at once after it; the minutes between are the only time either runs
-beside the other.
+image are deployed together, in one pass, with nobody online.** The service requires all three. While the game's
+bridge lacks one, it refuses every bridge send other than `hello`, `ping`, `whois`, status and the lease's
+renewal, in one sentence that names what is missing (`finalTenLacks`, `drivers/swg-source/hello.ts`), and its
+pages, `status` and `--bridge-check` say so. So the release of a service that needs a mark and the game image
+that has it go out in the same pass.
 
 **What a caller does with it.** The service asks `hello` once for each start of the game, and
 again when the game has restarted (a new image can bring new scripts). It keeps the table above

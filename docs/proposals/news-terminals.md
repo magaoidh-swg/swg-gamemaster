@@ -135,7 +135,7 @@ sequenceDiagram
 ## 5. What it needs
 
 - A change to the game's scripts, so a new build of the game image and a restart of the game,
-  done with nobody online and after a backup. The rest is the service and the web application.
+  done with nobody online. A backup is not asked for. The rest is the service and the web application.
 - Three steps, each useful by itself:
   1. The news in the service, made by rule, on a News page, and told to characters that answer
      and to agents. No game change.
@@ -176,7 +176,7 @@ The appendix below is the first design of step 2.
 
 Three files in the game's script repository (`dsrc/sku.0/sys.server/compiled/game`). None of it
 was compiled or run: it was written against the scripts quoted below. It needs a build of the
-game image, and a restart with nobody online and after a backup.
+game image, and a restart with nobody online. A backup is not asked for.
 
 ### What it relies on
 
