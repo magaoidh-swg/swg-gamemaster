@@ -33,21 +33,24 @@ The **GM bridge** is the Java code the service calls inside the game. The option
 server patch hands in-game tells to the service. Stock SWG Source needs the release archive.
 A game built from the forks already includes both parts.
 
-Match the game to the service image you plan to run. The published `gm-bridge-9` archive matches
-service 0.58.0. Set `GM_VERSION=0.58.0` in step 2 to pin that service version. The fork's `magaoidh` branch carries bridge 10. Its game processes require a
-**lease**, a permission the service renews for events and placements. Put a service release that
-supports bridge 10 in place before starting a bridge 10 game. A successful `hello` alone does
-not confirm that the service renews the lease. See [the bridge release guide](../bridge/README.md).
+Match the game to the service image you plan to run. The published `gm-bridge-10` archive matches
+service 0.59.0. Set `GM_VERSION=0.59.0` in step 2 to pin that service version. Bridge 10's game
+processes require a **lease**, a permission the service renews for events and placements. Put
+service 0.59.0 in place before starting a bridge 10 game, and the game at once after it: a
+service before 0.59.0 does not work with bridge 10 (it wants
+[`gm-bridge-9`](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-9)). A
+successful `hello` alone does not confirm that the service renews the lease. See
+[the bridge release guide](../bridge/README.md).
 
 #### Option A — Install the published bridge on stock SWG Source
 
-1. Download `gm-bridge-9.tar.gz` and `gm-bridge-9.tar.gz.sha256` from the
-   [bridge release](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-9).
+1. Download `gm-bridge-10.tar.gz` and `gm-bridge-10.tar.gz.sha256` from the
+   [bridge release](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-10).
    Run these commands from the download directory:
 
    ```sh
-   sha256sum -c gm-bridge-9.tar.gz.sha256 && tar -xzf gm-bridge-9.tar.gz
-   cd gm-bridge-9 && sha256sum -c SHA256SUMS
+   sha256sum -c gm-bridge-10.tar.gz.sha256 && tar -xzf gm-bridge-10.tar.gz
+   cd gm-bridge-10 && sha256sum -c SHA256SUMS
    ```
 
 2. In the unpacked release, point the installer at the checkout that will be compiled.
@@ -71,7 +74,7 @@ not confirm that the service renews the lease. See [the bridge release guide](..
    `ant git_update_submods` and before compilation:
 
    ```dockerfile
-   COPY gm-bridge-9/ /tmp/gm-bridge/
+   COPY gm-bridge-10/ /tmp/gm-bridge/
    RUN cd /tmp/gm-bridge && sha256sum -c SHA256SUMS \
        && sh ./install.sh /swg-main
    ```
