@@ -34,12 +34,12 @@ server patch hands in-game tells to the service. Stock SWG Source needs the rele
 A game built from the forks already includes both parts.
 
 Match the game to the service image you plan to run. The published `gm-bridge-10` archive matches
-service 0.59.0. Set `GM_VERSION=0.59.0` in step 2 to pin that service version. Bridge 10's game
+services 0.59.0 and 0.60.0. Set `GM_VERSION=0.60.0` in step 2 to pin that service version. Bridge 10's game
 processes require a **lease**, a permission the service renews for events and placements. Deploy
-service 0.59.0 and the bridge 10 game together, in one pass, with nobody online: a service before
+service 0.60.0 and the bridge 10 game together, in one pass, with nobody online: a service before
 0.59.0 does not work with bridge 10 (it wants
 [`gm-bridge-9`](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-9)), and
-service 0.59.0 refuses most bridge calls when `hello` lacks a mark it requires (`askEnds`,
+service 0.59.0 and later refuse most bridge calls when `hello` lacks a mark it requires (`askEnds`,
 `gcwPending`, `leaseOpens`). A successful `hello` alone does not confirm that the service renews
 the lease. See [the bridge release guide](../bridge/README.md).
 
