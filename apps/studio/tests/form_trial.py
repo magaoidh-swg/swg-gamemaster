@@ -15,7 +15,8 @@ writes its greeting, "open it to everyone" there proposes a wider name with no d
 better model for answering" proposes one for the job (with "a local model for answering" it tries Ollama first and is
 refused), and on Agents "a better model for support" proposes one for that agent's own model. Words in the request
 choose what is shown: see ``next_step``. "name: <name>" proposes a new tell name, and
-"dates: <not before>, <start by>, <end by>" proposes an arc's dates together.
+"dates: <not before>, <start by>, <end by>" proposes an arc's dates together. "restore tool: <id>" proposes
+restoring a tool for the agent whose tool list is open in Rules.
 
 Run, with the settings the Studio needs in the environment (STUDIO_DATABASE_URL, STUDIO_CORE_URL, STUDIO_MCP_TOKEN)
 and STUDIO_MODEL_PROVIDER=ollama STUDIO_MODEL_ID=scripted so that no key is asked for:
@@ -271,6 +272,10 @@ def page_step(text: str, results: list[dict[str, Any]], names: dict[str, str], t
             return "I proposed the dates together. Press Use to fill the draft."
         dates = [date.strip() for date in text.split(":", 1)[1].split(",")]
         return ("fill_form", dict(zip(("not_before", "start_by", "end_by"), dates, strict=True)))
+    if lower.startswith("restore tool:") and "tool" in tools.get("fill_form", set()):
+        if "fill_form" in done:
+            return "I proposed restoring the tool. Press Use to continue."
+        return ("fill_form", {"tool": text.split(":", 1)[1].strip()})
     if "greeting:" in lower and "fill_form" in tools:
         if "fill_form" in done:
             return "I wrote the greeting into the form: read it, then press Save."

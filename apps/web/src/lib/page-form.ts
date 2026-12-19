@@ -67,7 +67,7 @@ export interface PlainForm {
   /** The entry it changes, when it is one entry's: an arc's id, a ticket's number, a name. */
   entry?: string;
   fields: readonly PlainField[];
-  /** Every change of this form is saved as it is made: nothing is set, everything is proposed. */
+  /** Every change of this form is proposed, including free text. */
   proposeOnly?: boolean;
 }
 

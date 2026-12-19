@@ -6,7 +6,7 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
-- **Review Writer proposals on Tickets, Roadmap and Agents** (#481). Ticket notes and closing text now wait for Use before they fill the draft. Roadmap dates for an arc can be used together. A proposed tell name goes through the same format check as a typed one.
+- **Review more Writer proposals** (#481). Ticket notes and closing text wait for Use before they fill the draft. Roadmap dates for an arc can be used together. Proposed tell names go through the same format check as typed ones. Rules can propose restoring an agent tool through the existing password check.
 
 ## Server 0.59.0
 

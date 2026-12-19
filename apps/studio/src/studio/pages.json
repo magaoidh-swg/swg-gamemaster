@@ -278,7 +278,8 @@
         "set_filter"
       ],
       "forms": {
-        "rules": "The server's Rules: what the Game master may do because a player asked, by switch. A switch you would turn on loosens the server: it is shown to the person as a proposal, and nothing changes until they press Use, which asks for the password again where the page asks for it"
+        "rules": "The server's Rules: what the Game master may do because a player asked, by switch. A switch you would turn on loosens the server: it is shown to the person as a proposal, and nothing changes until they press Use, which asks for the password again where the page asks for it",
+        "agent_tools": "The open agent's tools under Custom. Propose switching one tool back on by its id in the tool field. The person presses Use and confirms with the password where the page asks for it"
       }
     },
     "/activity": {
@@ -3797,6 +3798,22 @@
                 "free"
               ],
               "description": "Who may be put on the test list (proposed to the person, not set): held (Held), free (As any setting (looser))"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "agent_tools": {
+      "fill_form": {
+        "description": "Proposes values for the form the person has open. Nothing changes until they press Use. Give only the fields to change.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "Tool to switch back on (proposed to the person, not set)"
             }
           },
           "additionalProperties": false

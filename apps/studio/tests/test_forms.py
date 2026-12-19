@@ -896,6 +896,7 @@ PROPOSAL_FORMS = (
         {"not_before": "2027-05-01", "start_by": "2027-05-10", "end_by": "2027-05-30"},
         {"not_before": "2027-03-01", "start_by": "2027-03-10", "end_by": "2027-04-30"},
     ),
+    ("/rules", "agent_tools", "support", {"tool": "catalog"}, {"tool": "off"}),
 )
 
 
@@ -918,7 +919,7 @@ def test_draft_proposal_schemas_are_bound_to_their_routes(route, kind, entry, va
     if kind == "name":
         assert props["name"]["maxLength"] == 40
         assert offered(["fill_form"], PageState(route="/tells"), form)
-    for elsewhere in {"/agents", "/tickets/:id", "/roadmap/:id", "/settings"} - {route}:
+    for elsewhere in {"/agents", "/tickets/:id", "/roadmap/:id", "/rules", "/settings"} - {route}:
         with pytest.raises(FormToolRefused, match=re.escape(f"{kind}: not a form the page {elsewhere} holds")):
             offered(["fill_form"], PageState(route=elsewhere), form)
 
@@ -946,7 +947,7 @@ async def test_the_writer_proposes_drafts_from_their_own_pages(page: Page, route
     ask = {
         "tools": {"fill_form": {"parameters": {"properties": {"password": {}}}}},
         "form": form,
-        "page": {"route": route, "entry": entry},
+        "page": {"route": route, "entry": entry if route.endswith("/:id") else None},
     }
     first = await page.ask("Propose a draft for this form.", **ask)
     assert first.status_code == 200
@@ -1061,7 +1062,8 @@ def test_a_form_kind_is_bound_to_its_route_as_the_tools_are() -> None:
     rules = PageState(route="/rules")
     settings = PageState(route="/settings")
     with pytest.raises(
-        FormToolRefused, match=re.escape("settings: not a form the page /rules holds. Its forms are: rules.")
+        FormToolRefused,
+        match=re.escape("settings: not a form the page /rules holds. Its forms are: agent_tools, rules."),
     ):
         offered(["fill_form"], rules, FormState.model_validate(SETTINGS_FORM))
     with pytest.raises(

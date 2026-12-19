@@ -81,7 +81,7 @@ export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel,
         greeting: next.greeting ?? f.greeting,
         limits: Object.fromEntries(LIMIT_WORDS.map((l) => [l.key, next[l.key] ?? f.limits[l.key]])) as Limits,
       })),
-    { saved: plainValues(saved) },
+    { saved: old ? plainValues(saved) : { ...plainValues(saved), name: "" } },
   );
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -145,6 +145,7 @@ export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel,
           Switched on
         </label>
       </div>
+      <PageFormLines form={plain} writer={writer} only={["name"]} />
       <p className="text-sm text-muted-foreground">{accessWords(form.access).means}</p>
       {list.words?.[form.mode] ? (
         <div className="flex flex-col gap-1.5">
@@ -211,7 +212,7 @@ export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel,
           ))}
         </div>
       </div>
-      <PageFormLines form={plain} writer={writer} />
+      <PageFormLines form={plain} writer={writer} only={plain.fields.map((field) => field.name).filter((name) => name !== "name")} />
       {problem && (form.name || form.mode) ? (
         <p className="text-sm text-amber-700 dark:text-amber-400" role="alert">
           {problem}

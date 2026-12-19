@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { dismissProposal, fill, fillAnswer, fillTool, freshMarks, marked, NO_MARKS, readBack, refusal, setsDirectly, shownFields, staleWords, takeProposal, undoSet, type FormMarks, type PlainForm } from "../../apps/web/src/lib/page-form.ts";
-import { agentsForm, agentsOf, datesForm, jobField, nameForm, rulesForm, settingsForm, settingsOf, ticketForm, type AgentsRead, type SettingsRead } from "../../apps/web/src/lib/plain-forms.ts";
+import { agentsForm, agentsOf, datesForm, jobField, nameForm, restoreToolForm, rulesForm, settingsForm, settingsOf, ticketForm, type AgentsRead, type SettingsRead } from "../../apps/web/src/lib/plain-forms.ts";
 import { PAGES } from "../../apps/web/src/lib/page-context.ts";
 
 const NAME_SAVED = { access: "staff", characters: "", on: "on", greeting: "", seconds: "", calls: "", tokens: "", perDay: "", dayTokens: "", eventsPerDay: "", cost: "", dayCost: "500", keepTurns: "", summariseAfter: "", idleHours: "", keepDays: "" };
@@ -131,6 +131,21 @@ describe("fill_form: the three drafts", () => {
   it("checks a proposed tell name like a typed one, and keeps saved names immutable", () => {
     expect(fill(nameForm(), {}, {}, { name: "Two Words" })).toMatchObject({ ok: false });
     expect(fill(nameForm("Support"), {}, {}, { name: "Trailguide" })).toMatchObject({ ok: false });
+  });
+
+  it("proposes restoring only a disabled tool of the open agent, and checks it again at Use", () => {
+    const off = { name: "catalog", on: false, about: "", group: "read" };
+    const on = { name: "inspect", on: true, about: "", group: "read" };
+    const form = restoreToolForm("support", [off, on]);
+    const now = { tool: "off" };
+    expect(fill(form, now, now, { tool: "inspect" }).ok).toBe(false);
+    expect(fill(form, now, now, { tool: "send" }).ok).toBe(false);
+    const filled = fill(form, now, now, { tool: "catalog" });
+    expect(filled).toEqual({ ok: true, values: now, set: [], proposed: { tool: "catalog" } });
+    const marks = marked(NO_MARKS, form, now, now, filled);
+    expect(takeProposal(dismissProposal(marks, "tool"), form, now, now, "tool").use).toBeUndefined();
+    expect(takeProposal(marks, form, now, now, "tool").use).toEqual({ tool: "catalog" });
+    expect(takeProposal(marks, restoreToolForm("support", [{ ...off, on: true }]), now, now, "tool").use).toBeUndefined();
   });
 });
 

@@ -4,6 +4,7 @@
 // very declarations the pages use: a change that could loosen the server is a proposal on every one of them.
 // No React and only lib imports, so it is tested as it is.
 import { ACCESS, ACCESS_WORDS, LIMIT_WORDS, tellNameProblem } from "./names";
+import type { AgentTool } from "./agent-tools";
 import type { PlainField, PlainForm, PlainGroup } from "./page-form";
 import { datesProblem } from "./roadmap";
 import { loosens, type RulesView } from "./rules";
@@ -289,5 +290,28 @@ export function rulesForm(v: Pick<RulesView, "ruleset" | "rulesets" | "switches"
       { name: "profile", label: "Profile", type: "choice", choices: v.rulesets.map((r) => ({ value: r.id, label: r.label })) },
       ...(v.ruleset === "custom" ? v.switches.map((s) => ({ name: s.id, label: s.title, type: "choice" as const, choices: s.values.map((x) => ({ value: x.value, label: `${x.label}${loosens(s, x.value) ? " (looser)" : ""}` })) })) : []),
     ],
+  };
+}
+
+/** Restore a tool from the open agent's Rules list. A human Use follows the same path as the checkbox. */
+export function restoreToolForm(agent: string, tools: readonly AgentTool[]): PlainForm {
+  const choices = tools.filter((tool) => !tool.on && !tool.locked)
+    .map((tool) => ({ value: tool.name, label: tool.label ?? tool.name }));
+  const unavailable = choices.length
+    ? `Choose a tool that is switched off for this agent: ${choices.map((choice) => choice.value).join(", ")}`
+    : "This agent has no tools that can be switched back on here";
+  return {
+    kind: "agent_tools",
+    entry: agent,
+    proposeOnly: true,
+    fields: [{
+      name: "tool",
+      label: "Tool to switch back on",
+      type: "text",
+      max: 40,
+      choices,
+      shown: { off: "Switched off" },
+      problem: (name) => choices.some((choice) => choice.value === name) ? undefined : unavailable,
+    }],
   };
 }

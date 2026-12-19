@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useLocation } from "react-router";
 import { Lock } from "lucide-react";
 import { toast } from "sonner";
+import { PageFormLines, usePageForm } from "@/components/page-form";
 import { Empty, Section } from "@/components/rows";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -20,6 +21,7 @@ import { anchorOf } from "@/lib/anchor";
 import { api } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import { restoreToolForm } from "@/lib/plain-forms";
 import { roleWord } from "@/lib/team";
 
 /** One agent's tools under their headings: a filter, a checkbox for each tool, and all or none of a heading. */
@@ -27,9 +29,24 @@ function ToolList({ view, agent, name, busy, save }: { view: AgentToolsView; age
   const [filter, setFilter] = useState("");
   const groups = groupedTools(view, agent, filter);
   const editable = view.actions;
+  const form = restoreToolForm(agent.mode, agent.tools);
+  const values = { tool: "off" };
+  const writer = usePageForm(form, values, () => undefined, {
+    on: editable && agent.tools.some((tool) => !tool.on && !tool.locked),
+    saved: values,
+    fresh: async () => {
+      const current = await api.agentTools();
+      const tools = current.held && current.actions ? current.agents.find((a) => a.mode === agent.mode)?.tools : undefined;
+      return { form: restoreToolForm(agent.mode, tools ?? []), saved: values };
+    },
+    use: ({ tool }) => {
+      if (tool) save(toolChange({ name: tool }, true));
+    },
+  });
   return (
     <div id={`${agentToolsId(agent.mode)}-list`} className="mt-3 flex flex-col gap-4">
       <Input type="search" className="max-w-xs" aria-label={`Filter the tools of ${name}`} placeholder="Filter, for example grant" value={filter} onChange={(e) => setFilter(e.target.value)} />
+      <PageFormLines form={form} writer={writer} />
       {groups.length ? (
         groups.map((g) => {
           // a heading and a tool can share a word (the tool "world" under World changes): each id says which it is
