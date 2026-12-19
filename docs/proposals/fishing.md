@@ -1,12 +1,16 @@
 # What a dockhand can know about a catch
 
-**Build later (#559).** A dockhand can already offer directions or ask what was biting. Save
+**Not built (#568).** A dockhand can already offer directions or ask what was biting. Save
 “That's a big one” for a game that can report the fish it just made. A fish arriving in a bag
-could be yesterday's catch coming back from a friend. Give no catch credit.
+could be yesterday's catch coming back from a friend. Give no catch credit. The
+[dev trial of 2026-12-19](#dev-trial-2026-12-19) did not prove that a catch can be told from a
+trade, so the dockhand reaction is not built.
 
-This is the source comparison and fallback in [the fishing issue](https://github.com/magaoidh-swg/swg-gamemaster/issues/559).
-The bridge player script handles neither the catch request nor the inventory gain. No instrumented game ran. Their order,
-coverage and the cases below are **unverified on a test stack**. Paths use the
+This is the source comparison and fallback in [the fishing issue](https://github.com/magaoidh-swg/swg-gamemaster/issues/559),
+with the later check in [#568](https://github.com/magaoidh-swg/swg-gamemaster/issues/568).
+The bridge player script handles neither the catch request nor the inventory gain. The trial
+reached the game's “caught” state and landed no fish, so the cases below stay **unverified on a
+test stack**. Paths use the
 [study's notation and C++ revision](game-systems-and-hooks.md#how-to-check-the-findings).
 The scripts and tables are from [SWG Source at 9bcdfaa9](https://github.com/magaoidh-swg/swgsource-dsrc/tree/9bcdfaa9eff321d2def62302c074a556b1bd8d4a/sku.0/sys.server/compiled/game).
 
@@ -114,3 +118,31 @@ ordinary fishing. No client, engine or database change is needed.
    private line once for a verified fish, all other cases stay silent, and replay, logout,
    loss of service and removal leave fishing unchanged. Compare tick time and event backlog
    with the feature off, idle and busy at 500 players before enabling it.
+
+## Dev trial, 2026-12-19
+
+The fishing issue asked for a check on the dev stack that a catch can be told from a trade,
+then one dockhand reaction only if that held. The dev trial of 2026-12-19 set a test
+character up at a shore with a pole and bait, attached an observer, and used the stock
+fishing command and window.
+
+**What was tried.** A real cast with the stock fishing window. The observer listened for
+inventory gains. The game's own catch marks were read in the source: each caught fish is
+stamped with the catcher's name, time and place.
+
+**What was seen.** A catch reached the game's “caught” state in the stock fishing window.
+No fish landed. The test client kept being dropped after a cross-planet move, a game fault
+unrelated to fishing. The observer saw the stock creations of the pole and bait and nothing
+else, so the comparison of both callbacks against a returned item, a returned trade and
+duplicate messages was not made.
+
+**What was not tried.** A landed fish. Whether the stamp is readable at the moment the
+catch and inventory callbacks fire. A returned trade of the same fish. Duplicate deliveries.
+The dockhand reaction.
+
+**Conclusion.** Not built. It is unproven that a landed fish's stamp is readable at the
+moment the callbacks fire, and the reaction is low value against the client time needed. If
+this is ever picked up, one check would settle it: land one fish without the client drop,
+and at the moment those callbacks fire read whether the catcher's name, time and place are
+already on the item; then return that same fish by trade and confirm the callbacks cannot
+tell the two arrivals apart.
