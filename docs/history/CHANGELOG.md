@@ -6,6 +6,13 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Rewards rolled from the game's own loot tables** (#392). A reward of kind `loot` (a reviewed table, 1 to 50 rolls,
+  an optional level; without one the character's) can be written wherever rewards are: a chronicle's rewards and
+  choices, an arc phase's payout, a story quest's, branch's and `choose` rewards. It is paid through the same grant as
+  `grant kind=loot`, and a payout that cannot be made yet waits as that place's payouts already do. Drafts, checks and
+  saves refuse what the grant would refuse, at the reward's path. The budgets and a story's reservation count each roll
+  at the most its table can make (the `worth` of `catalog kind=loot`). The arc form offers it, with the table from the
+  catalog, the rolls and the level, and says what a roll counts as.
 - **GM bridge 10 is published** as the release
   [`gm-bridge-10`](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-10) of swgsource-dsrc, for
   service 0.59.0 (#212). Its chat server patch is cut from the src fork's `bridge-src` branch: the upstream base and
