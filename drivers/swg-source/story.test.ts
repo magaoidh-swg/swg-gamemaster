@@ -7664,7 +7664,10 @@ describe("bridge 10: windows end at their time, their lease, a login or a clean 
     const clean = { ts: new Date(tick).toISOString(), type: "handback", id: "h1", player: "Kira", oid: "8100", how: "planet", ok: true, detail: "handback Kira cleaned: items=0 looked=1 checked=1 kept=none left=none observer=detached" };
     await server.gm.gameEvents([{ ...clean, raw: JSON.stringify(clean) }]);
     await until(async () => (await server.gm.ask({ action: "answer", id: cleaned, wait_seconds: 0 })).includes("a handback clean of the character closed it"));
-    expect(closes(calls, cleaned)).toEqual([`kira ${cleaned}`]);
+    // #596: the clean closed it and took the observer that would answer a close away: no close is sent, and no warning
+    // that it "could not be closed" is logged
+    expect(closes(calls, cleaned)).toEqual([]);
+    expect(warned.filter((l) => l.includes("could not be closed"))).toEqual([]);
   });
 
   it("no window opens without the lease, nor while a handback clean of the character runs: one sentence each, and nothing is sent", async () => {
@@ -7780,6 +7783,141 @@ describe("bridge 10: windows end at their time, their lease, a login or a clean 
     await server.gm.gameEvents([{ ...result, raw: JSON.stringify(result) } as never]);
     await until(async () => (await server.gm.ask({ action: "answer", id: before, wait_seconds: 0 })).includes("a handback clean of the character closed it"));
     expect(await server.gm.ask({ action: "answer", id: after, wait_seconds: 0 })).toContain("still open");
+  });
+
+  it("a close the service did not send (typed at the game's console) ends the question as closed by someone unknown, never a guess (#596)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-ends-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira"], true);
+    const open = async () => /question (qa-\S+) is open/.exec(await server.gm.ask({ player: "kira", text: "Do you take the job?" }))?.[1] ?? "";
+    const q = await open();
+    const pages = world.windows.get("kira")?.get(q) ?? [];
+    world.windows.get("kira")?.delete(q);
+    tick += 1000;
+    const result = { ts: new Date(tick).toISOString(), type: "result", id: "console-close-1", ok: true, player: "Kira", detail: `closed ask=${q} page=${pages.join(",")}` };
+    await server.gm.gameEvents([{ ...result, raw: JSON.stringify(result) } as never]);
+    await until(async () => (await server.gm.ask({ action: "answer", id: q, wait_seconds: 0 })).includes("no answer: the window ended before its time (closed in the game; the service does not know by whom)"));
+    // nothing more is sent for it, and a later clean of the character does not give it another reason
+    expect(closes(calls, q)).toEqual([]);
+    tick += 1000;
+    const clean = { ts: new Date(tick).toISOString(), type: "handback", id: "h2", player: "Kira", oid: "8100", how: "planet", ok: true, detail: "handback Kira cleaned: items=0 looked=1 checked=1 kept=none left=none observer=detached" };
+    await server.gm.gameEvents([{ ...clean, raw: JSON.stringify(clean) }]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await server.gm.ask({ action: "answer", id: q, wait_seconds: 0 })).toContain("the service does not know by whom");
+    // the result of a close this service sent itself is its own: not taken as someone else's
+    const mine = await open();
+    expect(await server.gm.ask({ action: "close", id: mine })).toContain("no answer: the window ended before its time (this service closed it)");
+    const own = calls.filter((c) => c.method === "ask" && c.params.action === "close" && c.params.ask === mine).map((c) => c.params.id);
+    expect(own).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await server.gm.ask({ action: "answer", id: mine, wait_seconds: 0 })).toContain("(this service closed it)");
+  });
+
+  it("ask action=close ends an agent's open question: closed in the game, recorded once the game confirms it (#596)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-ends-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira"], true);
+    const open = async () => /question (qa-\S+) is open/.exec(await server.gm.ask({ player: "kira", text: "Do you take the job?" }))?.[1] ?? "";
+    const q = await open();
+    expect(world.windows.get("kira")?.get(q)).toHaveLength(1);
+    const closed = await server.gm.ask({ action: "close", id: q });
+    expect(closed).toContain(`question ${q} (kira, yes or no)`);
+    expect(closed).toContain("no answer: the window ended before its time (this service closed it)");
+    expect(closes(calls, q)).toEqual([`kira ${q}`]);
+    expect(world.windows.get("kira")?.has(q)).toBe(false);
+    // closed once: nothing is sent again
+    expect(await server.gm.ask({ action: "close", id: q })).toMatch(/^nothing was sent: question /);
+    expect(closes(calls, q)).toHaveLength(1);
+    // a window that was already gone in the game ("no window ask=…"): closed, and nothing says who closed it
+    const gone = await open();
+    world.windows.get("kira")?.delete(gone);
+    expect(await server.gm.ask({ action: "close", id: gone })).toContain("(closed in the game; the service does not know by whom)");
+    // an answer the game already wrote wins
+    const answered = await open();
+    await server.gm.gameEvents([answerEvent(answered, "yes", { kind: "yesno" })]);
+    expect(await server.gm.ask({ action: "close", id: answered })).toMatch(/: answered yes$/);
+    // the game does not confirm the close: the question stays open, an answer still counts, and the clock sends it again
+    const held = await open();
+    world.holdCloses = true;
+    expect(await server.gm.ask({ action: "close", id: held })).toMatch(new RegExp(`^the close of question ${held} was sent, but the game has not confirmed it`));
+    expect(await server.gm.ask({ action: "answer", id: held, wait_seconds: 0 })).toContain("being closed (this service closed it)");
+    world.holdCloses = false;
+    expect(await server.gm.sweepAsks()).toBe(1);
+    expect(await server.gm.ask({ action: "answer", id: held, wait_seconds: 0 })).toContain("(this service closed it)");
+    // what is not a question of this tool is refused, and nothing is sent
+    const before = closes(calls).length;
+    await expect(server.gm.ask({ action: "close", id: "qa-nothere" })).rejects.toThrow("no question qa-nothere");
+    await expect(server.gm.ask({ action: "close" })).rejects.toThrow("id: the question's id");
+    expect(closes(calls)).toHaveLength(before);
+  });
+
+  it("ask action=close refuses a ticket's, a report's and an offer's question, and sends nothing (#596)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-ends-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true);
+    const asked = /question (qa-\S+) is open/.exec(await server.gm.ask({ player: "kira", text: "Do you take the job?" }))?.[1] ?? "";
+    // the same open question kept as each of the three that belong to something else, as their own openings keep them
+    const store = await sharedStore({ file }, {});
+    const q = JSON.parse((await store.kvGet(`ask:${asked}`)) ?? "{}");
+    const owned = [
+      { id: "qt-seeded", purpose: "ticket:7", owner: "ticket 7" },
+      { id: "qr-seeded", purpose: "report:8", owner: "the report of ticket 8" },
+      { id: "qo-seeded", purpose: "offer:the-lost-crate", owner: "a story a character offered" },
+    ];
+    for (const o of owned) await store.kvSet(`ask:${o.id}`, JSON.stringify({ ...q, id: o.id, purpose: o.purpose, by: "service" }));
+    const before = closes(calls).length;
+    for (const o of owned) {
+      await expect(server.gm.ask({ action: "close", id: o.id })).rejects.toThrow(`question ${o.id} belongs to ${o.owner}, not to this tool: it ends with what it belongs to`);
+      expect(JSON.parse((await store.kvGet(`ask:${o.id}`)) ?? "{}")).toMatchObject({ state: "open" });
+    }
+    // a story's window is not a question of this tool either
+    await expect(server.gm.ask({ action: "close", id: "qs-run-1" })).rejects.toThrow("no question qs-run-1");
+    expect(closes(calls)).toHaveLength(before);
+  });
+
+  it("ask action=close closes only the asker's own question; an operator closes any (#596)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-ends-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true);
+    const as = (name: string, args: Record<string, unknown>) => asCaller({ tool: "ask", args, role: "gamemaster", client: "", policy: "none", passed: [], agent: { id: name, name } as never }, () => server.gm.ask(args));
+    const open = async (name: string) => /question (qa-\S+) is open/.exec(await as(name, { player: "kira", text: "Do you take the job?" }))?.[1] ?? "";
+    const mine = await open("Vela");
+    const theirs = await open("Orin");
+    // another agent's question: refused in one sentence, and nothing is sent
+    await expect(as("Vela", { action: "close", id: theirs })).rejects.toThrow(`question ${theirs} was asked by Orin, not by Vela: only who asked it, or an operator, closes it, and nothing was sent`);
+    expect(closes(calls, theirs)).toEqual([]);
+    expect(await server.gm.ask({ action: "answer", id: theirs, wait_seconds: 0 })).toContain("still open");
+    // its own: closed
+    expect(await as("Vela", { action: "close", id: mine })).toContain("(this service closed it)");
+    // an operator closes any
+    expect(await asPerson("operator", () => server.gm.ask({ action: "close", id: theirs }))).toContain("(this service closed it)");
+    expect(closes(calls, theirs)).toEqual([`kira ${theirs}`]);
+  });
+
+  it("a handback clean that stopped before it began, or failed, leaves the windows open and sends no close: only a clean that ended cleaned ends them (#596)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-ends-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true);
+    const open = async () => /question (qa-\S+) is open/.exec(await server.gm.ask({ player: "kira", text: "Do you take the job?" }))?.[1] ?? "";
+    const q = await open();
+    const ended = (detail: string, id: string) => {
+      tick += 1000;
+      const raw = { ts: new Date(tick).toISOString(), type: "handback", id, player: "Kira", oid: "8100", how: "planet", ok: false, detail };
+      return { ...raw, raw: JSON.stringify(raw) } as never;
+    };
+    await server.gm.gameEvents([ended("handback Kira stopped: handback mode resumed before the clean began", "h3")]);
+    await server.gm.gameEvents([ended("handback Kira failed: a window could not be closed (page=700001), after 3 objects cleaned; the observer stays", "h4")]);
+    // a failed clean result of an operator's clean of one character leaves it too
+    tick += 1000;
+    const result = { ts: new Date(tick).toISOString(), type: "result", id: "op-clean-2", ok: false, player: "Kira", detail: "handback Kira failed: the inventory could not be read; the observer stays" };
+    await server.gm.gameEvents([{ ...result, raw: JSON.stringify(result) } as never]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await server.gm.ask({ action: "answer", id: q, wait_seconds: 0 })).toContain("still open");
+    expect(closes(calls, q)).toEqual([]);
+    // the answer still counts
+    await server.gm.gameEvents([answerEvent(q, "yes", { kind: "yesno" })]);
+    expect(await server.gm.ask({ action: "answer", id: q, wait_seconds: 0 })).toContain(": answered yes");
+    // and its time ends one that is never answered, with a close the observer answers
+    const later = await open();
+    await server.gm.gameEvents([ended("handback Kira failed: a window could not be closed (page=700002), after 1 objects cleaned; the observer stays", "h5")]);
+    tick += 61 * 60_000;
+    expect(await server.gm.sweepAsks()).toBe(1);
+    expect(closes(calls, later)).toEqual([`kira ${later}`]);
   });
 
   it("a window's seconds are counted from its end right before it is sent: one whose time ran out during the checks before it is not sent", async () => {
@@ -10065,6 +10203,19 @@ describe("bridge 9: the countdown bar (#396) and the war score read (#499)", () 
       ["any", "gcw", region],
       ["any", "gcw_status", region],
     ]);
+  });
+
+  it("war points are not removed by hand: refused before any approval, in one sentence, and nothing is sent (#596)", async () => {
+    const { server, calls } = await boot(undefined, ["kira"], true, { bridge9: true });
+    const id = /world change (w-[a-z0-9]{8})/.exec(await asPerson("operator", () => server.gm.world({ action: "place", kind: "gcw", side: "rebel", points: 100, region: "gcw_region_tatooine_1" })))?.[1] ?? "";
+    const one = `${id} is war points: they are not taken back, since the game counted them into the region's score; a push the other way is a new change (world action=place kind=gcw for the other side)`;
+    expect(await server.gm.worldRemovePreflight({ action: "remove", change: id })).toBe(one);
+    await expect(asPerson("operator", () => server.gm.world({ action: "remove", change: id }))).rejects.toThrow(one);
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "gcw").map((c) => c.params.side)).toEqual(["rebel"]);
+    expect(await server.gm.world({ action: "list" })).toContain(`${id}  in the game`);
+    // any other change is not the preflight's
+    expect(await server.gm.worldRemovePreflight({ action: "remove", change: "w-00000000" })).toBeUndefined();
+    expect(await server.gm.worldRemovePreflight({ action: "list" })).toBeUndefined();
   });
 
   it("an older bridge is told so in one sentence, and nothing is sent", async () => {

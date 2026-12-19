@@ -219,6 +219,7 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "What name does she give the guard?", args: { action: "open", player: "kira", kind: "text", title: "The guard", text: "\"Name?\" the guard asks, stylus ready." } },
       { ask: "What did she answer?", args: { action: "answer", id: "qa-ak3f9a2bc1", wait_seconds: 30 } },
       { ask: "Which questions are still open?", args: { action: "list" } },
+      { ask: "She took the job by tell after all: take the window away.", args: { action: "close", id: "qa-ak3f9a2bc1" } },
     ],
   },
   spawn: {

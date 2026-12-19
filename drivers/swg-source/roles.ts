@@ -414,7 +414,8 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
   chronicle: { arg: "action", values: { status: "read", create: "story", advance: "request", abandon: "request" } },
   // the countdown bar (#396) is shown to the one character it names, as a box or a comm call is: storytelling for them
   narrate: { arg: "how", values: { message: "story", box: "story", comm: "story", mail: "story", timer: "story", timer_close: "story" } },
-  ask: { arg: "action", values: { open: "story", answer: "read", list: "read" }, absent: "story" },
+  // a question closed before its answer or its time is the same kind of call as opening it (#596)
+  ask: { arg: "action", values: { open: "story", answer: "read", list: "read", close: "story" }, absent: "story" },
   // directs an actor a scene placed (which was held when it was placed); a target other than the asker is another player
   actor: {
     arg: "do",

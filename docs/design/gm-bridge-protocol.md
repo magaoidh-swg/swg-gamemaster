@@ -702,7 +702,10 @@ queues it by that same category in `PlanetObject::adjustGcwImperialScore` or its
 A non-authoritative process forwards its batch on a 10-second timer, and the authoritative process
 writes the score objvars on a 60-second timer. Until then, `gcw_status` reads the previous totals
 and can answer `region=<category> imperial=unknown points=0` when there was no score yet. There is
-no undo in the game. The caller adds the same points for the other side.
+no undo in the game. The caller adds the same points for the other side: the service does so when
+an arc's phase ends and at a switch-off, and `world action=remove` refuses a war-points change
+before any approval (points the game counted are not taken back; a push the other way is a new
+change, #596).
 
 #### `gcw_status` (who holds a war region; bridge 9, not in a game yet; issue #499)
 
@@ -1046,8 +1049,9 @@ game any runScript gm.gm_bridge ask id=<id>&player=<name>&ask=<question>&action=
 - `action=close ask=<id>` closes every window of that question at once (the service may open one
   question on two pages). `no window ask=<id>` is fine: none was open.
 - **What closes a window**: the player (the one `answer` event); its time; the end of the lease it
-  was opened under, at the game's next look (every 30 seconds while such a window is open), when
-  the lease ran out, was switched off, handback mode began or a new lease was taken; `action=close`;
+  was opened under, at the game's next look (every 30 seconds while such a window is open, a
+  `messageTo` that is not exact: up to about 40 seconds after the lease ended was seen, 37 s at a
+  switch-off), when the lease ran out, was switched off, handback mode began or a new lease was taken; `action=close`;
   a handback clean of the character; the logout. **Only the player's click writes an event.** A
   close at its time, at its lease's end, by `action=close`, at a clean or at a logout is silent: the
   caller records the question's end itself.
@@ -1115,9 +1119,20 @@ What the service does with it (issue #566):
   right after the login is kept), and at a handback clean of the character (the `handback` event,
   and the `result` of an operator's clean of that one character, `handback <Name> cleaned: …`, also
   when it is read late: only the windows opened before it end). A login is one move: the login's
-  cleanup and the story's windows first, then one reward window, once. Each time it also sends
-  `ask action=close`, which is harmless when the game closed it already, and whenever it ends a
-  question itself (a story abandoned or restaged, a reward choice set aside, a question run out).
+  cleanup and the story's windows first, then one reward window, once. At its time, a login and a
+  lease's end it also sends `ask action=close`, which is harmless when the game closed it already
+  (a close that fails then is not logged: the window is closed), and it does whenever it ends a
+  question itself (a story abandoned or restaged, a reward choice set aside, a question run out, an
+  agent's `ask action=close`). **After a handback clean it sends no close**: the clean closed the
+  windows and detached the observer, so a close would never be answered.
+- **A close it did not send is recorded as unknown.** A confirmed close (`closed ask=<id> page=…`)
+  whose request id is not one of the service's own closes (one typed at the game's console) ends
+  that opening at once, as a question's `no answer`, a story's closed window or a reward choice
+  that waits again, with the reason `closed in the game; the service does not know by whom`. So
+  does an agent's first `ask action=close` that finds `no window ask=<id>`: something closed it, and
+  nothing says what. The service never guesses a reason (a later lease end or clean does not give
+  it one). The ids of its own closes are kept in memory: after a restart of the service, a late
+  result of a close sent before it is taken as not its own.
   A close is **certain** only when the game confirmed it (`closed ask=…` or `no window ask=…`) or
   closed the window by itself; one that timed out or was refused leaves the question or the choice
   open and **closing** (an answer still counts), and the clock sends it again. Before a question is
@@ -1641,19 +1656,27 @@ destination queues its own `how=login` job.
 
 **Windows and a clean (bridge 10, `askEnds=1`).** While a clean of the character runs, `ask` and
 `narrate how=timer` open nothing and fail with `a handback clean of this character is running; no
-window opens until it ends`; `ask action=close` still works. The clean closes the character's
+window opens until it ends`; `ask action=close` still works while the clean runs. The clean closes the character's
 windows (the `ask` windows and the countdown bar) in its first phase and once more right before it
 detaches the observer; a page it still cannot close then fails the clean with `handback <Name>
 failed: a window could not be closed (page=<ids>), after <n> objects cleaned; the observer stays`.
 Those closes write no `answer`. The service answers the refusal with one sentence (`no window was
 opened: a handback clean of <Name> is running in the game, and no window opens until it ends (its
-handback event)`), and at the character's `handback` event ends every window it had open for them,
-as [windows and what closes them](#windows-and-what-closes-them-bridge-10) says.
+handback event)`), and at the character's `handback` event that ends `cleaned` ends every window it had
+open for them, as [windows and what closes them](#windows-and-what-closes-them-bridge-10) says. A clean that
+ends `stopped` (it may not have begun) or `failed` (the observer stays, and a window may still be up) ends
+none: those windows stay open, an answer still counts, and their time or lease ends them with a close the
+observer answers.
 
 After a clean **the character has no observer** until its next login, when the game's
 `base_player.OnLogin` attaches `gm.gm_bridge_player` again (outside handback mode it then stays).
-Until then a player verb sent for that character, `handback` among them, writes no result: the
-clean's own second read stands in for a later one. **Detaching `gm.gm_chronicle`** from a holocron
+Until then a player verb sent for that character, `handback` and `ask action=close` among them,
+writes no result: the clean's own second read stands in for a later one, and the service sends no
+close for the windows the clean closed. **Nor is a `logout` event written**: the bridge writes no
+`logout` after a clean, so nothing should wait for one (a client's logout script times out). The
+game's own record of that logout is its `CustomerService` log channel (the `Logout:` line written
+by `ServerObject::handleDisconnect`, where that channel is kept:
+[the note](../knowledge/the-game-keeps-no-customer-service-log.md)). **Detaching `gm.gm_chronicle`** from a holocron
 whose perform task is open leaves that task to the game's own handlers, which never complete it:
 `chronicle action=abandon` or the task's end comes first.
 

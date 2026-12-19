@@ -23,6 +23,7 @@ a release gives that heading its version and starts an empty one.
   read back by its request id before anything is sent again; a paid sibling is never paid again. A reward choice is
   released for another pick only when the game confirmed nothing was given. `history` lists OWED REWARDS. No
   backwards compatibility: rewards earned before this release are not migrated.
+- **Window endings after the third trial of bridge 10** (#596): no close and no warning after a handback clean that ended `cleaned` (the clean closed the window; one that `stopped` or `failed` ends no window); a close the service did not send is "closed in the game; the service does not know by whom"; `ask action=close` ends an agent's own question early (an operator's any; never a ticket's, a report's or an offer's), recorded once the game confirms; `world action=remove` refuses war points before any approval; the Writer answers about its own earlier proposals without a hedge; a lease end closes windows within about 40 s, and after a clean no `logout` event is written (the documents say so).
 - **The 0.59.0 cycle's lessons are in the agents' skills** (`gm-workflow`, `gm-checks`, `swg-source-bridge`,
   `swg-source-engine`, `gm-studio`, `gm-web-page`, `gm-in-game-test`): worktrees, no auto-merge, the dev checklist
   in each pull request, the known Windows-only test failures, the bridge's accepted-then-result verbs, windows and

@@ -4,7 +4,8 @@
  * closed one by itself without writing any event.
  *
  * The game closes a window of `ask`, and writes nothing, at its time (`seconds`, which the service always sends), at
- * the end of the lease it was opened under (within 30 s), at a handback clean of the character, at the logout, and at
+ * the end of the lease it was opened under (at its next look: the game looks every 30 s, so up to about 40 s after the
+ * lease ended), at a handback clean of the character, at the logout, and at
  * a planet change (an authority transfer: the window is closed at the new game server's next look). A click answers
  * only before the window's end and while its lease is the live one, so a window opened without a lease never answers:
  * the service opens none then (lease.ts `forWindows`), and the game itself refuses one on a game server that holds no
@@ -21,7 +22,10 @@
  *
  * A close the service sends itself (`ask action=close`) is certain only when the game confirmed it (`closed ask=…`,
  * `no window ask=…`, or the player is not in the game): one that timed out or was refused may have left the window up,
- * and it stays "closing" until the game confirms, its time passes, or the player logs in again.
+ * and it stays "closing" until the game confirms, its time passes, or the player logs in again. No close is sent for a
+ * window the game closed by itself at a handback clean: the clean took the character's observer away, so a close would
+ * never be answered. A confirmed close the service did not send (`SentCloses`), and a close of its own that found no
+ * window it had not already taken as closed, are recorded as `unknown`: nothing says who closed it.
  *
  * Pure: no I/O.
  */
@@ -78,9 +82,36 @@ export interface WindowMark {
 
 /**
  * How a window ended without an answer, as the service records it: its time ran out, the lease it was opened under
- * ended, the player logged in again or changed planet, a handback clean closed it, or the service closed it itself.
+ * ended, the player logged in again or changed planet, a handback clean closed it, the service closed it itself, or
+ * something else closed it in the game and gave no reason (`unknown`: a close this service did not send, such as one
+ * typed at the game's console; never a guess at who).
  */
-export type WindowEnd = "time" | "lease" | "login" | "clean" | "service";
+export type WindowEnd = "time" | "lease" | "login" | "clean" | "service" | "unknown";
+
+/**
+ * The question a confirmed close names, when a `result` event is one (`closed ask=<id> page=<pids>`): the window is
+ * closed in the game. Undefined for any other detail (`no window ask=…` closed nothing).
+ */
+export function closedAsk(detail: string | undefined): string | undefined {
+  return /^closed ask=([A-Za-z0-9_-]{1,40}) page=/.exec((detail ?? "").trim())?.[1];
+}
+
+/**
+ * The request ids of the closes this service sent itself (`ask action=close`), so that a confirmed close it did not send
+ * (a close typed at the game's console) is told apart: kept for the newest `max`, in memory only (after a restart of the
+ * service, a late result of a close sent before it is taken as not its own).
+ */
+export class SentCloses {
+  private readonly ids = new Set<string>();
+  constructor(private readonly max = 2000) {}
+  add(id: string): void {
+    this.ids.add(id);
+    if (this.ids.size > this.max) this.ids.delete(this.ids.values().next().value as string);
+  }
+  has(id: string | undefined): boolean {
+    return id !== undefined && this.ids.has(id);
+  }
+}
 
 /** A lease token's two parts: the service's run (with the process, for a process's token), and the count of leases that may have ended in it. */
 function tokenParts(token: string): { run: string; n: number } {
@@ -152,4 +183,5 @@ export const WINDOW_END_WORDS: Readonly<Record<WindowEnd, string>> = {
   login: "the player logged in again or changed planet, and the game closed it",
   clean: "a handback clean of the character closed it",
   service: "this service closed it",
+  unknown: "closed in the game; the service does not know by whom",
 };
