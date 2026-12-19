@@ -14,8 +14,8 @@ in-game replies also need a model and its API key.
 - Docker running Linux containers and the `docker compose` plugin, on Linux or Docker Desktop.
   Run the commands in a shell with `curl`, `openssl` and `git`. For the bridge archive you also
   need `tar` and `sha256sum`.
-- For the game steps, an SWG Source test cluster and Oracle on the **same Docker host**, a
-  database backup, and a test character. The supported layout has `/swg-main` in the cluster
+- For the game steps, an SWG Source test cluster and Oracle on the **same Docker host**, and a
+  test character. The supported layout has `/swg-main` in the cluster
   container and `sqlplus` in the Oracle container. If you need a stock game, start with the
   [upstream Docker instructions](https://github.com/SWG-Source/swg-main/tree/master/docker).
   The game's first build compiles the C++ server and can take hours.
@@ -35,12 +35,13 @@ A game built from the forks already includes both parts.
 
 Match the game to the service image you plan to run. The published `gm-bridge-10` archive matches
 service 0.59.0. Set `GM_VERSION=0.59.0` in step 2 to pin that service version. Bridge 10's game
-processes require a **lease**, a permission the service renews for events and placements. Put
-service 0.59.0 in place before starting a bridge 10 game, and the game at once after it: a
-service before 0.59.0 does not work with bridge 10 (it wants
-[`gm-bridge-9`](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-9)). A
-successful `hello` alone does not confirm that the service renews the lease. See
-[the bridge release guide](../bridge/README.md).
+processes require a **lease**, a permission the service renews for events and placements. Deploy
+service 0.59.0 and the bridge 10 game together, in one pass, with nobody online: a service before
+0.59.0 does not work with bridge 10 (it wants
+[`gm-bridge-9`](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-9)), and
+service 0.59.0 refuses most bridge calls when `hello` lacks a mark it requires (`askEnds`,
+`gcwPending`, `leaseOpens`). A successful `hello` alone does not confirm that the service renews
+the lease. See [the bridge release guide](../bridge/README.md).
 
 #### Option A — Install the published bridge on stock SWG Source
 
@@ -80,7 +81,8 @@ successful `hello` alone does not confirm that the service renews the lease. See
    ```
 
    Add `--with-src` here too if you want tells. The Dockerfile's compile steps then use those
-   files. Rebuild the image and restart the test game with nobody online and a database backup.
+   files. Rebuild the image and restart the test game with nobody online. A backup is not asked
+   for; a reset of the store or of the game's database is an allowed step, said in the deploy note.
 
 #### Option B — Build from the forks with the bridge included
 
@@ -265,7 +267,7 @@ https://github.com/magaoidh-swg/swg-gamemaster/blob/main/docs/getting-started.md
 
 1. Check Docker, Compose, curl, openssl and git. Ask whether I want a service-only
    preview or want to connect a test game. For a game, confirm the cluster and Oracle
-   containers, the /swg-main layout, and that I have a database backup.
+   containers, and the /swg-main layout.
 2. In a separate directory, download the stack. Pick a unique Compose project name
    and an unused local port. Before changing files or creating containers, show me
    the commands and get my approval. Keep tokens in the private .env file and never

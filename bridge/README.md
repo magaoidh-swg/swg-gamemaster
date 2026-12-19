@@ -59,11 +59,11 @@ what was placed removes itself within 30 seconds of the lease's end
 ([the lease](../docs/design/gm-bridge-protocol.md#lease-the-services-lease-on-a-game-server-bridge-10),
 with the few exceptions it states).
 
-**Deploy the service before the game.** A bridge 10 game beside a service that does not hold the
-lease writes no events and refuses every placement, and the bridge 9 service sends attack reactions
-without `only`, which bridge 10 refuses. Release the service first (it renews the lease on every
-game server process, sends `only` with attack reactions, and has the bridge 10 `BRIDGE_SINCE`
-entries), then the game image with bridge 10; never the other way round
+**Deploy the service and the game image together, in one pass, with nobody online.** Since
+service 0.59.0 the service refuses most bridge calls when the game's `hello` lacks a mark it
+requires (`askEnds`, `gcwPending`, `leaseOpens`). An older service does not know a newer bridge.
+A bridge 10 game beside a service that does not hold the lease writes no events and refuses every
+placement. When the bridge changed, neither side goes out alone
 ([the protocol's versions](../docs/design/gm-bridge-protocol.md#6-versions)).
 
 Service 0.59.0 speaks GM bridge 10 in its final form only (`hello` answers `askEnds=1 gcwPending=1
@@ -96,7 +96,8 @@ what is installed as it is. It changes files under `/swg-main/dsrc` only (and `/
    players `/tell`, the two the game reserves; comma-separated, no spaces) in
    `exe/linux/localOptions.cfg`, after `sh ./install.sh --with-src /swg-main` and `ant compile_src compile_chat`
    (the C++ server: a long build).
-3. **Restart the game, with nobody online and after a backup of its database.**
+3. **Restart the game, with nobody online.** A backup is not asked for. A reset of the store or
+   of the game's database is an allowed step, said in the deploy note.
 4. **Check it** (below).
 
 ## Take it out
@@ -247,10 +248,10 @@ git -C ../swgsource-src tag -a gm-bridge-10 -m gm-bridge-10
 Push that branch and the tag. The expertise guard stays on `magaoidh` as the fork's own fix, and
 the game the forks build keeps it.
 
-**The service goes first.** A bridge version that changes what the service must send (bridge 10:
-the lease on every game server process, `only` on attack reactions) is deployed to a game only
-after a service release that speaks it, with its `BRIDGE_SINCE` and `BRIDGE_ANSWERS_SINCE`
-entries, is deployed beside that game. Then the game image. Never the game image first.
+**The service and the game image go out together.** A bridge version that changes what the
+service must send, or a mark the service requires in `hello`, is deployed with the matching
+service release in one pass, with nobody online. An older service does not know a newer bridge,
+and a newer service refuses most calls when `hello` lacks a mark it requires.
 
 **The steps around it, in the forks:**
 

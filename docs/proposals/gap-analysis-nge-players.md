@@ -885,8 +885,8 @@ work.
 
 Ranked by how much each lets a person aim, count and reward through the game, weighed against
 risk. Each is written as an issue the owner can file as it stands. None needs a client change.
-"A new game image" means the bridge's scripts change and the game restarts (with nobody online,
-after a backup).
+"A new game image" means the bridge's scripts change and the game restarts (with nobody online).
+A backup is not asked for.
 
 ```mermaid
 flowchart TB
