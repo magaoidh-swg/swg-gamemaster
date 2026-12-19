@@ -50,6 +50,8 @@ export interface ChronicleChoice {
   kind: string;
   name?: string;
   count?: number;
+  /** loot (#392): the level its table is rolled at; left out, the character's level when it is paid. */
+  level?: number;
 }
 
 /** Where a chronicle's reward with a choice stands. */
@@ -135,7 +137,7 @@ export interface RewardChoiceDeps {
   /** Whether another window of this server is up for the player (an agent's question, a story's choice or message): a list window opened now would cover it, and its answer would be lost. */
   busy?: (player: string, why: Why) => Promise<boolean>;
   /** Pay one reward through `grant` as the service, with where it comes from; returns the grant's text. */
-  pay: (player: string, reward: { kind: string; name?: string; count?: number }, from: GiftFrom, signal?: AbortSignal) => Promise<string>;
+  pay: (player: string, reward: { kind: string; name?: string; count?: number; level?: number }, from: GiftFrom, signal?: AbortSignal) => Promise<string>;
   /** A line in the story's log, when the chronicle is a story's. */
   log: (story: string | undefined, text: string) => Promise<void>;
   /** A line in the journal: a window was opened. */
@@ -411,7 +413,7 @@ export function createRewardChoices(d: RewardChoiceDeps) {
         let paid = "paid";
         try {
           const from: GiftFrom = { source: "quest", ...(record.story ? { story: record.story } : {}), ...((record.arc ?? record.paysFor) ? { arc: record.arc ?? record.paysFor } : {}), ref: key(oid), text: `${record.spec.title}: chose "${pick.label}"`, ...(record.asker ? { giver: record.asker } : {}) };
-          const out = await d.pay(record.player, { kind: pick.kind, ...(pick.name ? { name: pick.name } : {}), ...(pick.count !== undefined ? { count: pick.count } : {}) }, from, signal);
+          const out = await d.pay(record.player, { kind: pick.kind, ...(pick.name ? { name: pick.name } : {}), ...(pick.count !== undefined ? { count: pick.count } : {}), ...(pick.level !== undefined ? { level: pick.level } : {}) }, from, signal);
           // the game said no: nothing was given. No answer in time: it was sent, and counts as paid.
           if (/^result: \S+ \S+ \S+ FAILED\b/m.test(out)) failed = out.split("\n").find((l) => l.startsWith("result:")) ?? "the game said no";
           else if (!/result: .* ok /.test(out)) paid = "sent, result not seen";

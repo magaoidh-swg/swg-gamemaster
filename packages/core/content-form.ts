@@ -13,6 +13,7 @@
  * every one of them to what the checks refuse. Pure: no I/O.
  */
 import { ARC_AUDIENCE_MAX, ARC_COUNT_BY, ARC_COUNT_MAX, ARC_COUNTS_MAX, ARC_OUTCOME_ID, ARC_OUTCOME_LABEL_MAX, ARC_OUTCOMES_MAX, ARC_OUTCOMES_MIN, ARC_PHASE_DAYS_MAX, ARC_PHASE_STORIES_MAX, ARC_PHASE_TEXT_MAX, ARC_PHASE_TITLE_MAX, ARC_PHASES_MAX, ARC_REWARD_COUNT_MAX, ARC_REWARD_KINDS, ARC_REWARD_NAME, ARC_REWARDS_MAX, RESOURCE_PLANET, RESOURCE_TYPE } from "./arc.js";
+import { LEVEL_MAX, LOOT_REWARD_COUNT_MAX, LOOT_REWARD_NAME } from "./budget.js";
 import { ATTENDANCE_MINUTES_DEFAULT, ATTENDANCE_MINUTES_MAX, ATTENDANCE_WORD, EVENT_REWARD_COUNT_MAX } from "./attendance.js";
 import { RESOURCE_DAYS_MAX, WAR_SHARE_MIN, WAR_SIDES } from "./conditions.js";
 import { CONTENT_DATA_MAX } from "./content.js";
@@ -46,6 +47,9 @@ export const CONTENT_FORM = {
     rewards: ARC_REWARDS_MAX,
     phaseStories: ARC_PHASE_STORIES_MAX,
     rewardCount: ARC_REWARD_COUNT_MAX,
+    /** A loot reward (#392): the most rolls, and the highest level its table is rolled at. */
+    lootRolls: LOOT_REWARD_COUNT_MAX,
+    lootLevel: LEVEL_MAX,
     untilDays: RESOURCE_DAYS_MAX,
     /** The least share of a war region's score a war rule may name, in percent (#499). */
     warShareMin: WAR_SHARE_MIN,
@@ -107,6 +111,8 @@ export const CONTENT_FORM = {
   shapes: {
     /** An item, an experience type or a buff, as a reward names it. */
     rewardName: ARC_REWARD_NAME.source,
+    /** A reviewed loot table as a loot reward names it (#392): table or table:column. */
+    lootName: LOOT_REWARD_NAME.source,
     creature: WORLD_MOBILE.source,
     cast: WORLD_CAST.source,
     template: WORLD_TEMPLATE.source,
@@ -190,9 +196,10 @@ export function rewardSchema(): Json {
     required: ["kind"],
     additionalProperties: false,
     properties: {
-      kind: { type: "string", enum: C.rewardKinds, description: "What is paid: credits and xp need count; static_item, xp and buff need name." },
-      name: name(S.rewardName, "The item (catalog kind=item), the experience type or the buff (catalog kind=buff), as the game names it. Not for credits."),
-      count: whole(1, L.rewardCount, "The amount of credits or experience, or how many of the item."),
+      kind: { type: "string", enum: C.rewardKinds, description: "What is paid: credits and xp need count; static_item, xp, buff and loot need name. loot: rolls of one of the game's reviewed loot tables; the game decides what each roll makes, and the budgets count each roll at the most its table can make." },
+      name: name(S.rewardName, "static_item: the item (catalog kind=item). xp: the experience type (catalog kind=xp). buff: the buff (catalog kind=buff). loot: a reviewed loot table, table or table:column (catalog kind=loot). As the game names it. Not for credits."),
+      count: whole(1, L.rewardCount, `The amount of credits or experience, how many of the item, or for loot the rolls (1 to ${L.lootRolls}, default 1).`),
+      level: whole(1, L.lootLevel, "loot: the level its table is rolled at. Left out: each character's level when it is paid. Not for the other kinds."),
     },
   };
 }

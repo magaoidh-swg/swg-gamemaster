@@ -1620,7 +1620,31 @@ retry checks for a late result before sending another grant.
 Rolling requires a bridge that advertises
 [`lootGrant=1`](gm-bridge-protocol.md#direct-loot-grants-392) and checks the compiled tables
 against the service's reviewed outcomes. Treasure maps still give players the game's treasure
-hunt. Chronicle, arc and story payouts can adopt direct rolls after the dev-stack proof.
+hunt.
+
+**Loot rewards.** A reward of kind `loot` names a reviewed table (`table` or `table:column`),
+a count of rolls (1 to 50, default 1) and an optional level (1 to 90; without one the table rolls
+at the character's level). It is a reward wherever rewards are declared: a chronicle's rewards and
+choices, an arc phase's payout, a story quest's or branch's rewards and its `choose` options. It
+is not `loot: "stock"`, which is what a placed NPC drops when killed.
+
+- **Checked when written.** The draft, the check and the save run the grant's own refusals, at
+  the reward's path: an unreviewed table, too many rolls for the table's answer, an outcome the
+  give check refuses, a bridge without `lootGrant=1`. Nothing is saved that the grant would refuse.
+- **Counted at the table's most.** The budgets count each roll at the most one roll of its table
+  can be worth, the `worth` that `catalog kind=loot` shows. The driver reads it from the game's
+  files and passes it to the budget rules in `packages/core/budget.ts`, which have no game in
+  them. A path that did not read it counts a roll at 100,000, so it counts too much, never too
+  little. A story's reservation, an arc's budget and a chronicle's character day all count it so.
+- **Paid by the grant.** Every place pays a loot reward through the same call as
+  `grant kind=loot`, with the reward's level. What happens to a payout that cannot be made yet is
+  that place's own rule, unchanged: an arc's payout waits for the character's next login, a
+  reward choice is kept and retried, and a chronicle refuses to complete for a character who is
+  away. Each is paid once.
+- **Rule profiles** treat it like an item: a chronicle with rewards is earned, a grant is a gift.
+- **No allow list to write.** The grant sends the game the items the checked table can make, so
+  the reward has no `allow` field. A table that could make an item the give check refuses is
+  refused outright.
 
 ### What fits a use and a place (#557)
 
@@ -3552,8 +3576,9 @@ keeps a record of everything it gives and holds every gift against one table and
 | **An arc** | Everything an arc gives from start to end: its phases' payouts and the rewards of quests written for it | `budgetArc`, 500,000 |
 
 The budgets count **credits' worth**: credits as they are, ten experience as one, an object as
-1,000, a skill as 5,000, a buff as 100. The service cannot see what an item sells for, so every
-object counts the same. The rules are `packages/core/budget.ts`, with no store and no game in
+1,000, a skill as 5,000, a buff as 100, a loot roll as the most its table can make. The service
+cannot see what an item sells for, so every object counts the same; a loot table's worth is read
+from the game's own prices ([Direct loot grants](#direct-loot-grants-392)). The rules are `packages/core/budget.ts`, with no store and no game in
 them; why each number is what it is stands there and in [mcp-server.md](../mcp-server.md#budgets).
 
 ```mermaid

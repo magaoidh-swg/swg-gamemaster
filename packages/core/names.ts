@@ -139,6 +139,7 @@ export function rewardRefs(value: unknown): NameRef[] {
     if (r.kind === "buff") return [{ kind: "buff", name }];
     if (r.kind === "xp") return [{ kind: "xp", name }];
     if (r.kind === "badge") return [{ kind: "badge", name }];
+    if (r.kind === "loot") return [{ kind: "loot", name }];
     return [];
   });
 }

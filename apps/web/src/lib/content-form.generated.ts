@@ -24,6 +24,8 @@ export const CONTENT_FORM = {
     "rewards": 5,
     "phaseStories": 5,
     "rewardCount": 2000000000,
+    "lootRolls": 50,
+    "lootLevel": 90,
     "untilDays": 21,
     "warShareMin": 51,
     "outcomesMin": 2,
@@ -67,7 +69,8 @@ export const CONTENT_FORM = {
       "static_item",
       "credits",
       "xp",
-      "buff"
+      "buff",
+      "loot"
     ],
     "countBy": [
       "story"
@@ -111,6 +114,7 @@ export const CONTENT_FORM = {
   },
   "shapes": {
     "rewardName": "^[A-Za-z0-9_./:-]{1,200}$",
+    "lootName": "^[a-z0-9_]+\\/[a-z0-9_]+(?::[a-z0-9_]+)?$",
     "creature": "^[a-z0-9_]{1,64}$",
     "cast": "^[a-z0-9-]{3,60}$",
     "template": "^object\\/(static|tangible)\\/[a-z0-9_/]{1,140}\\.iff$",
@@ -349,20 +353,27 @@ export const CONTENT_FORM = {
                       "static_item",
                       "credits",
                       "xp",
-                      "buff"
+                      "buff",
+                      "loot"
                     ],
-                    "description": "What is paid: credits and xp need count; static_item, xp and buff need name."
+                    "description": "What is paid: credits and xp need count; static_item, xp, buff and loot need name. loot: rolls of one of the game's reviewed loot tables; the game decides what each roll makes, and the budgets count each roll at the most its table can make."
                   },
                   "name": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_./:-]{1,200}$",
-                    "description": "The item (catalog kind=item), the experience type or the buff (catalog kind=buff), as the game names it. Not for credits."
+                    "description": "static_item: the item (catalog kind=item). xp: the experience type (catalog kind=xp). buff: the buff (catalog kind=buff). loot: a reviewed loot table, table or table:column (catalog kind=loot). As the game names it. Not for credits."
                   },
                   "count": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 2000000000,
-                    "description": "The amount of credits or experience, or how many of the item."
+                    "description": "The amount of credits or experience, how many of the item, or for loot the rolls (1 to 50, default 1)."
+                  },
+                  "level": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 90,
+                    "description": "loot: the level its table is rolled at. Left out: each character's level when it is paid. Not for the other kinds."
                   }
                 }
               }

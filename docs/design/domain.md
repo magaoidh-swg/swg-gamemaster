@@ -520,8 +520,8 @@ Every field `data` may hold, part by part. A field that is not listed is refused
 |---|---|
 | story | `for`, `by`, `level`, `quests` |
 | quest | `title`, `text`, `steps`, `rewards`, `choose` |
-| reward | `kind`, `name`, `count` |
-| pick | `label`, `kind`, `name`, `count` |
+| reward | `kind`, `name`, `count`, `level` |
+| pick | `label`, `kind`, `name`, `count`, `level` |
 | message | `kind`, `title`, `text`, `message`, `speaker` |
 | go | `kind`, `title`, `text`, `planet`, `x`, `z`, `place` |
 | hunt | `kind`, `title`, `text`, `planet`, `x`, `z`, `place`, `creature`, `count`, `spawn`, `name`, `level` |
@@ -656,9 +656,10 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
 <!-- fields:reward -->
 | Field | Type | Needed | Held to | What it is |
 |---|---|---|---|---|
-| `kind` | one of a list | yes | `static_item`, `credits`, `xp`, `buff` | What is paid: credits and xp need count; static_item, xp and buff need name. |
-| `name` | text | no | the shape `rewardName`: `^[A-Za-z0-9_./:-]{1,200}$` | The item (catalog kind=item), the experience type or the buff (catalog kind=buff), as the game names it. Not for credits. |
-| `count` | whole number | no | 1 to 2000000000 | The amount of credits or experience, or how many of the item. |
+| `kind` | one of a list | yes | `static_item`, `credits`, `xp`, `buff`, `loot` | What is paid: credits and xp need count; static_item, xp, buff and loot need name. loot: rolls of one of the game's reviewed loot tables; the game decides what each roll makes, and the budgets count each roll at the most its table can make. |
+| `name` | text | no | the shape `rewardName`: `^[A-Za-z0-9_./:-]{1,200}$` | static_item: the item (catalog kind=item). xp: the experience type (catalog kind=xp). buff: the buff (catalog kind=buff). loot: a reviewed loot table, table or table:column (catalog kind=loot). As the game names it. Not for credits. |
+| `count` | whole number | no | 1 to 2000000000 | The amount of credits or experience, how many of the item, or for loot the rolls (1 to 50, default 1). |
+| `level` | whole number | no | 1 to 90 | loot: the level its table is rolled at. Left out: each character's level when it is paid. Not for the other kinds. |
 <!-- /fields:reward -->
 
    **A world change** of a phase (`checkWorldSpec`, `packages/core/world.ts`). The same fields are

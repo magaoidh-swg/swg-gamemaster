@@ -18,7 +18,7 @@ and `x`, `z` put it at the waypoint. It completes when the player opens or uses 
 not before, and they are shown the `text` you gave it. Use it for a cache at the end of a
 journey, a datapad a courier dropped, proof left at a camp.
 
-**Quests that pay and continue by themselves.** Give `rewards` (items, credits, xp, a buff) and
+**Quests that pay and continue by themselves.** Give `rewards` (items, credits, xp, a buff, or `loot`: rolls of a reviewed loot table) and
 the server grants them the moment the game reports the quest complete, once, with no agent
 connected. Give `then` (a whole quest: title, text, by, tasks, its own rewards and then) and it
 starts when this one completes, up to five in a chain. Promise in a quest's text only what its

@@ -120,7 +120,7 @@ import {
 import { Refusal } from "./parse.js";
 import { asCaller, asService, callerNow, isService, NeedsApproval, needsApproval, needsAPerson, needsPerson, ownRequest, type Approvals, type Caller } from "../../packages/core/approvals.js";
 import { DEVELOPER_NAME, ruleNamed, type CallFacts } from "../../packages/core/roles.js";
-import { arcBudgetLine, arcCost, creditValue, dayStart, fmt, left, LEVEL_MAX, mostValuable, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
+import { arcBudgetLine, arcCost, arcLootNames, creditValue, dayStart, fmt, left, LEVEL_MAX, lootNames, lootRewardText, mostValuable, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem, type LootWorth } from "../../packages/core/budget.js";
 import type { GameEvent, Gift, StoryStart } from "../../packages/core/store.js";
 import { createStoryRunner, questTasks, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET, stagesFight, stepCompletes, type Placed } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
@@ -139,14 +139,14 @@ import { reasonAskerOf } from "./ticketask.js";
 import { reasonQuestion, reportOf } from "../../packages/core/report.js";
 import { createVoice, unsaidWhy, type AskVoice } from "./voice.js";
 import { createLookup } from "./lookup.js";
-import { createLoot, LOOT_COUNT_MAX, LOOT_NAME, lootCountMax, lootDelivery } from "./loot.js";
+import { createLoot, LOOT_COUNT_MAX, LOOT_NAME, LOOT_TABLES, lootCountMax, lootDelivery } from "./loot.js";
 import { createNames, guardNames } from "./names.js";
 import { distinct, phaseRefs, rewardRefs, worldRefs, type NameRef } from "../../packages/core/names.js";
-import { distinctLocated, located, phaseAt, planNameAt, planStepsAt, textsOf, type Located, type PartPath, type PlanNameKind } from "../../packages/core/located.js";
+import { distinctLocated, located, phaseAt, planNameAt, planPayersAt, planStepsAt, textsOf, type Located, type PartPath, type PlanNameKind } from "../../packages/core/located.js";
 import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_SHARED_MARGIN_MS, PLACE_SHARED_ROUNDS, PLACE_SIGHT_SHARED_MS, placeSentence, pointsArg, sharedToAskAgain, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { castAppearance, castEntryProblem, castTitles, storyCastProblems } from "../../packages/core/cast.js";
-import { everyQuest, pickOptions, planOutline, planRefs, planRewardLocated, stepOfTask, unlevelledRewardProblems, type Plan, type PlanQuest } from "../../packages/core/plan.js";
+import { everyQuest, pickOptions, planLootNames, planOutline, planRefs, planRewardLocated, stepOfTask, unlevelledRewardProblems, type Plan, type PlanQuest } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, stockLootRows, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type GameFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
@@ -422,6 +422,8 @@ interface ChronicleReward {
   kind: string;
   name?: string;
   count?: number;
+  /** loot (#392): the level its table is rolled at; left out, the character's level when it is paid. */
+  level?: number;
 }
 
 /** A chronicle as it is written: what the game is given, and what this server does when it completes. */
@@ -467,9 +469,12 @@ const PERFORM_NEEDS_WAYPOINT = new Set([
 ]);
 
 /** The options of a reward with a choice as the budgets read them. */
-const chooseGifts = (choose: readonly ChronicleChoice[] | undefined) => choose?.map((c) => ({ label: c.label, gifts: rewardGifts([c]) }));
+const chooseGifts = (choose: readonly ChronicleChoice[] | undefined, worth?: LootWorth) => choose?.map((c) => ({ label: c.label, gifts: rewardGifts([c], worth) }));
 
-const rewardText = (r: ChronicleReward) => (r.kind === "credits" ? `${r.count} credits` : r.kind === "xp" ? `${r.count} ${r.name} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
+const rewardText = (r: ChronicleReward) => (r.kind === "credits" ? `${r.count} credits` : r.kind === "xp" ? `${r.count} ${r.name} xp` : r.kind === "loot" ? lootRewardText(r) : `${r.kind === "buff" ? "buff " : ""}${r.name}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
+
+/** A reward as `grant` takes it: a loot reward's level goes with it (#392). */
+const grantOf = (player: string, r: ChronicleReward): Record<string, unknown> => ({ player, kind: r.kind, name: r.name, count: r.count, ...(r.kind === "loot" && r.level !== undefined ? { level: r.level } : {}) });
 
 /**
  * The running phase of an approved arc that places a change like this one by hand: a character or
@@ -622,6 +627,69 @@ export function createGm(given: GmDeps) {
     staticItemLoot: fit.staticItemLoot,
     refusal: (name, signal) => fit.objectRefusal(name, "give", signal),
   });
+  /**
+   * What one roll of each of these loot tables can be worth at most (#392): the bound `grant kind=loot` reserves, read by
+   * the same check (loot.ts). A loot reward of a quest, a story or an arc counts at it times its rolls, in the reward
+   * table's place in the budgets and in what a start reserves. A table outside the reviewed catalog, or one that cannot be
+   * checked now, refuses: nothing is counted at less than the game can pay. A table checked is kept a few minutes.
+   */
+  const lootWorthKept = new Map<string, { worth: number; at: number }>();
+  const LOOT_WORTH_KEEP_MS = 5 * 60_000;
+  async function lootWorth(tables: readonly string[], signal?: AbortSignal): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    const nowMs = d.now?.() ?? Date.parse(d.iso());
+    for (const name of new Set(tables)) {
+      const kept = lootWorthKept.get(name);
+      if (kept && nowMs - kept.at < LOOT_WORTH_KEEP_MS) {
+        out.set(name, kept.worth);
+        continue;
+      }
+      const checked = await loot.check(name, signal);
+      if (!("bound" in checked)) throw new Refusal(`the loot reward ${name} cannot be paid: ${checked.why} (catalog kind=loot lists the reviewed tables)`);
+      lootWorthKept.set(name, { worth: checked.bound.worth, at: nowMs });
+      out.set(name, checked.bound.worth);
+    }
+    return out;
+  }
+  const arcLootWorth = (phases: ReadonlyArray<{ rewards?: ReadonlyArray<{ kind: string; name?: string }> }>, signal?: AbortSignal) => lootWorth(arcLootNames(phases), signal);
+
+  /** A loot reward is paid by grant kind=loot, which needs a bridge that reports lootGrant=1 (#392): refused when it does not. */
+  async function lootRewardsPayable(signal?: AbortSignal): Promise<void> {
+    const info = await verbs.bridgeInfo(signal);
+    if (!info?.lootGrant || !hasVerb(info, "grant")) {
+      const installed = info ? `the game runs ${bridgeName(info)}` : "the installed bridge could not be read";
+      throw new Refusal(`a loot reward is paid by grant kind=loot, which needs a game bridge that reports lootGrant=1 (${installed}). Nothing was written.`, 4);
+    }
+  }
+
+  /**
+   * What is wrong with the loot rewards of a story or an arc as the game is now (#392), each with the parts that hold the
+   * table: a reviewed table that the catalog's check refuses (an item it may roll cannot be given, a table that cannot be
+   * read), more rolls than one grant answers, and a game bridge that cannot roll at all. A name outside the reviewed list
+   * is the name check's (names.ts). A bridge that cannot be read is not judged here: the payout says so.
+   */
+  async function lootRewardProblems(rewards: ReadonlyArray<{ name: string; count: number; level?: number; at: PartPath[] }>, signal?: AbortSignal): Promise<Located[]> {
+    const problems: Located[] = [];
+    const reviewed = rewards.filter((r) => (LOOT_TABLES as readonly string[]).includes(r.name));
+    if (!reviewed.length) return problems;
+    for (const name of new Set(reviewed.map((r) => r.name))) {
+      const at = reviewed.filter((r) => r.name === name);
+      const checked = await loot.check(name, signal);
+      if (!("bound" in checked)) {
+        problems.push(located(`the loot reward ${name} cannot be paid: ${checked.why}`, at.flatMap((r) => r.at)));
+        continue;
+      }
+      for (const r of at) {
+        // the longest answer: the level the reward names, or the highest a character's level can be
+        const max = lootCountMax(name, r.level ?? LEVEL_MAX, Object.keys(checked.bound.outcomes));
+        if (r.count > max) problems.push(located(`the loot reward ${name} asks for ${r.count} rolls, and at most ${max} rolls of it fit in one answer of the game`, r.at));
+      }
+    }
+    const info = await verbs.bridgeInfo(signal).catch(() => undefined);
+    if (info && (!info.lootGrant || !hasVerb(info, "grant"))) problems.push(located(`a loot reward is paid by grant kind=loot, which needs a game bridge that reports lootGrant=1 (the game runs ${bridgeName(info)})`, reviewed.flatMap((r) => r.at)));
+    return problems;
+  }
+
   /** The game's names as rows a form picks from (lookup.ts, #432). */
   const lookup = createLookup({ exec: d.exec, mainPath: d.mainPath, names, now: d.now, loot });
   /**
@@ -776,6 +844,11 @@ export function createGm(given: GmDeps) {
     for (const { ref, said } of await Promise.all(asked.map(async (ref) => ({ ref, said: await names.problems([ref]) })))) {
       for (const text of said) problems.push(located(text, planNameAt(plan, ref.kind as PlanNameKind, ref.name, (id) => cast.mobileOf.get(id))));
     }
+    // a loot reward (#392): its reviewed table as the catalog checks it, the rolls one answer holds, a bridge that rolls
+    problems.push(...(await lootRewardProblems(planPayersAt(plan).flatMap((payer) => [
+      ...payer.rewards.flatMap((r, ri) => (r.kind === "loot" && r.name ? [{ name: r.name, count: r.count ?? 1, ...(r.level !== undefined ? { level: r.level } : {}), at: [[...payer.at, "rewards", ri]] }] : [])),
+      ...payer.choose.flatMap((r, ri) => (r.kind === "loot" && r.name ? [{ name: r.name, count: r.count ?? 1, ...(r.level !== undefined ? { level: r.level } : {}), at: [[...payer.at, "choose", ri]] }] : [])),
+    ]))));
     // the game notices only on bridge 10 (interest); the step would wait for ever on an older bridge
     // (a game that is not up is not judged: the step is refused with a sentence when it opens)
     if (noticed.length) {
@@ -812,6 +885,11 @@ export function createGm(given: GmDeps) {
     for (const { ref, said } of await Promise.all(phaseRefs(phases).map(async (ref) => ({ ref, said: await names.problems([ref]) })))) {
       for (const text of said) problems.push(located(text, holds(ref)));
     }
+    // a phase's loot reward (#392): its reviewed table as the catalog checks it, the rolls one answer holds, a bridge that rolls
+    problems.push(...(await lootRewardProblems(phases.flatMap((phase, n) => (phase.rewards ?? []).flatMap((raw, ri) => {
+      const r = raw as { kind?: unknown; name?: unknown; count?: unknown; level?: unknown };
+      return r.kind === "loot" && typeof r.name === "string" ? [{ name: r.name, count: typeof r.count === "number" ? r.count : 1, ...(typeof r.level === "number" ? { level: r.level } : {}), at: [[...phaseAt(n), "rewards", ri]] }] : [];
+    })))));
     // an arc that puts nothing into the world asks the game nothing
     if (!phases.some((phase) => phase.world?.length)) return problems;
     // a lair needs the game's verb (bridge 5); one that cannot be asked now is checked when it is placed
@@ -1537,6 +1615,15 @@ export function createGm(given: GmDeps) {
         if (capped && count > s.creditsCap) needsPerson(`${n} pays ${count} credits, which is above the cap of ${s.creditsCap}`);
         return { kind, count };
       }
+      if (kind !== "loot" && r.level !== undefined && r.level !== null) throw new Refusal(`${n} level: only a loot reward has a level (the level its table is rolled at)`);
+      if (kind === "loot") {
+        // rolls of a reviewed loot table (#392): the same name, count and level as grant kind=loot; the table is checked,
+        // and its worth read, when the quest is written (lootWorth)
+        const name = nameArg(r.name, LOOT_NAME, `${n} name: a reviewed loot table, table or table:column (catalog kind=loot)`);
+        const count = wholeIn(r.count, `${n} count (the rolls)`, 1, LOOT_COUNT_MAX, 1);
+        if (capped && count > s.bulkCount) needsPerson(`${n} rolls ${count} times, which is a bulk grant (more than ${s.bulkCount})`);
+        return { kind, name, count, ...(r.level !== undefined && r.level !== null ? { level: wholeIn(r.level, `${n} level (the level its table is rolled at)`, 1, LEVEL_MAX) } : {}) };
+      }
       if (typeof r.name !== "string" || !ITEM_NAME.test(r.name.trim())) throw new Refusal(`${n} name: the ${kind === "xp" ? "xp type" : kind === "buff" ? "buff name" : "item name from master_item.tab"} (catalog)`);
       const name = r.name.trim();
       if (kind === "xp") return { kind, name, count: wholeIn(r.count, `${n} count (the amount of xp)`, 1, 100_000_000) };
@@ -1934,7 +2021,9 @@ export function createGm(given: GmDeps) {
       const { tasks } = chronicleSpec({ ...q, tasks: questTasks(q), by: plan.by }, 0, false, tables.relics);
       return chronicleXp(tasks, tables.relics, tables.tierOne, rates);
     });
-    const payouts = quests.flatMap((q, i) => [{ what: `the quest "${q.title}" of the story "${title}"`, gifts: rewardGifts(q.rewards), options: pickOptions(q.choose) }, nativeQuestXp(q.title, bounds[i]!)]);
+    // a loot reward counts at its table's worth per roll, read as grant kind=loot reads it (#392)
+    const worth = await lootWorth(planLootNames(plan), signal);
+    const payouts = quests.flatMap((q, i) => [{ what: `the quest "${q.title}" of the story "${title}"`, gifts: rewardGifts(q.rewards, worth), options: pickOptions(q.choose, worth) }, nativeQuestXp(q.title, bounds[i]!)]);
     return { payouts, bounds };
   }
 
@@ -2576,7 +2665,7 @@ export function createGm(given: GmDeps) {
       return verbs.askOpenFor(player);
     },
     // what a quest pays was held to the table and the budgets when it was written; the pick is recorded as given by grant
-    pay: (player, r, from, signal) => asService(() => api.grant({ player, kind: r.kind, name: r.name, count: r.count }, signal, from)),
+    pay: (player, r, from, signal) => asService(() => api.grant(grantOf(player, r), signal, from)),
     log: (story, text) => logToStory(story, "chronicle", text),
     journal: (player, id, detail) => void record({ t: d.iso(), id, tool: "ask", player, detail, ok: true, undoable: false }),
   });
@@ -4025,7 +4114,7 @@ export function createGm(given: GmDeps) {
         if (loot) throw new Refusal(loot);
         needsPerson(`putting the arc "${arc.title}" on the roadmap lets the service start it by itself, for the whole server, when its schedule allows`);
         await armArc(store, arc, by, nowIso);
-        const problem = await startProblem(store, arc, await arcBudgetNow());
+        const problem = await startProblem(store, arc, await arcBudgetNow(), await arcLootWorth(phasesOf(arc)).catch(() => undefined));
         const when = await wouldRun(store, arc, now);
         const settings = scheduleSettings(await store.settings());
         return [
@@ -4072,8 +4161,9 @@ export function createGm(given: GmDeps) {
           ...(run ? [`IN THE LEDGER FOR THIS PHASE: ${[...new Set((await store.participation({ arc: id, phase: run.phase })).map((r) => r.player))].join(", ") || "nobody yet"}`] : []),
           await (async () => {
             const spent = await store.budgetGiftSum({ arc: id }, undefined, d.iso());
-            if (!(await capsNow())) return `BUDGET: ${fmt(spent)} credits' worth given or promised by this arc. ${arcBudgetLine(phases, Number.POSITIVE_INFINITY) ?? "Its phases pay nothing."}`;
-            return `BUDGET: ${fmt(spent)} of ${fmt(budgets.arc)} credits' worth given or promised by this arc; ${fmt(left(budgets.arc, spent))} left. ${arcBudgetLine(phases, budgets.arc) ?? "Its phases pay nothing."}`;
+            const worth = await arcLootWorth(phases).catch(() => undefined);
+            if (!(await capsNow())) return `BUDGET: ${fmt(spent)} credits' worth given or promised by this arc. ${arcBudgetLine(phases, Number.POSITIVE_INFINITY, worth) ?? "Its phases pay nothing."}`;
+            return `BUDGET: ${fmt(spent)} of ${fmt(budgets.arc)} credits' worth given or promised by this arc; ${fmt(left(budgets.arc, spent))} left. ${arcBudgetLine(phases, budgets.arc, worth) ?? "Its phases pay nothing."}`;
           })(),
           ...(await store.worldChanges({ arc: id, states: ["wanted"] })).filter((c) => isWaiting(c.result)).map((c) => `WAITING: ${worldText(specOf(c) ?? { kind: "object" })}: ${c.result}. The phase runs; this is placed when the zone is up.`),
           `LOG (${log.length} newest)`,
@@ -4084,12 +4174,14 @@ export function createGm(given: GmDeps) {
         // It runs once, it is approved, it has phases, it needs no zone a person switched off (asked of
         // the store, not of the game: nothing is sent before a person said yes), and it can pay one
         // character all it promises. The same checks the schedule makes (packages/core/arc-clock.ts).
-        const problem = await startProblem(store, arc, await arcBudgetNow());
+        // a loot reward's table is checked, and counted at its worth per roll, before anything starts (#392)
+        const worth = await arcLootWorth(phases);
+        const problem = await startProblem(store, arc, await arcBudgetNow(), worth);
         if (problem) throw new Refusal(problem);
         const loot = await arcStockLootRefusal(arc.title, phases);
         if (loot) throw new Refusal(loot);
         needsPerson(`starting the arc "${arc.title}" changes the story for the whole server (its first phase is "${phases[0]?.title}")`);
-        const pays = await startArc(store, arc, { now: nowIso, by: "agent", budgetArc: await arcBudgetNow() });
+        const pays = await startArc(store, arc, { now: nowIso, by: "agent", budgetArc: await arcBudgetNow(), worth });
         const row = await store.getArcSchedule(id);
         if (row?.state === "armed") await store.putArcSchedule({ ...row, state: "started", status: `started by hand, ${nowIso.slice(0, 16).replace("T", " ")} UTC`, updated: nowIso });
         void api.syncNews();
@@ -4208,6 +4300,8 @@ export function createGm(given: GmDeps) {
         // who is online, for an arc that needs players or has a hold rule (#191): unknown when the game does not say
         ...(d.onlineCount ? { online: () => (d.onlineCount as () => Promise<number | undefined>)() } : {}),
         cannotStart: (arc) => arcStockLootRefusal(arc.title, phasesOf(arc)),
+        // a loot reward's table checked and its worth read before the schedule starts the arc (#392); a table that cannot be read waits
+        lootWorth: (arc) => arcLootWorth(phasesOf(arc)).catch((e: unknown) => (e instanceof Error ? e.message : String(e))),
       });
       if (done.schedule.some((m) => m.what === "expired")) {
         void api.payPending();
@@ -4245,6 +4339,15 @@ export function createGm(given: GmDeps) {
           }
           if (!online.get(due.player)) continue;
           const written = JSON.parse(due.rewards) as ChronicleReward[];
+          // a loot reward counts at its table's worth per roll (#392): read before the payout is claimed, so a table that
+          // cannot be read now leaves it pending for the next try (a login, the clock)
+          let worth: LootWorth;
+          try {
+            worth = await lootWorth(lootNames(written), signal);
+          } catch (e) {
+            console.error(`[swg-gamemaster] payout ${due.n} for ${due.player} waits: ${e instanceof Error ? e.message : String(e)}`);
+            continue;
+          }
           if (!(await store.claimPayout(due.n, d.iso()))) continue;
           // an event's attendance (#325) is paid the same way, with the event's id where an arc's is: counted to the event
           const event = (await store.getEventRun(due.arc)) !== undefined;
@@ -4258,10 +4361,10 @@ export function createGm(given: GmDeps) {
           const { pay: rewards, cut } = capped ? payoutAt(written, level) : { pay: written, cut: [] as string[] };
           const cutNote = cut.length ? `cut to the reward table for ${level.known ? `level ${level.level}` : "level 1 (the level could not be read)"}: ${cut.join("; ")}` : "";
           // The arc's budget is for all of it: what its phases paid and what the quests written for it pay.
-          const worth = totalValue(rewardGifts(rewards));
+          const value = totalValue(rewardGifts(rewards, worth));
           const spent = await store.budgetGiftSum({ arc: due.arc }, undefined, d.iso());
-          if (capped && spent + worth > budgets.arc) {
-            const why = `NOT paid: the ${what}'s budget is ${fmt(budgets.arc)} credits, ${fmt(spent)} of it are given or promised, and this payout is worth ${fmt(worth)}`;
+          if (capped && spent + value > budgets.arc) {
+            const why = `NOT paid: the ${what}'s budget is ${fmt(budgets.arc)} credits, ${fmt(spent)} of it are given or promised, and this payout is worth ${fmt(value)}`;
             await store.markPayoutPaid(due.n, why, d.iso());
             await log("budget", `${due.player}, for phase ${due.phase + 1}: ${why}. Nothing more is paid from this ${what} while it would go over; a person can give it by hand (grant), or raise the setting budgetArc`);
             continue;
@@ -4270,7 +4373,7 @@ export function createGm(given: GmDeps) {
           for (const r of rewards) {
             try {
               // The arc was approved by a person, rewards and all: paying them is not asked about again.
-              const out = await asService(() => api.grant({ player: due.player, kind: r.kind, name: r.name, count: r.count }, signal, event ? { source: "event", arc: due.arc, text: "attended" } : { source: "arc", arc: due.arc, phase: due.phase, text: `phase ${due.phase + 1}${cut.length ? `, cut to the reward table for level ${level.level}` : ""}` }));
+              const out = await asService(() => api.grant(grantOf(due.player, r), signal, event ? { source: "event", arc: due.arc, text: "attended" } : { source: "arc", arc: due.arc, phase: due.phase, text: `phase ${due.phase + 1}${cut.length ? `, cut to the reward table for level ${level.level}` : ""}` }));
               done.push(`${rewardText(r)} ${/result: .* ok /.test(out) ? "paid" : "sent, result not seen"}`);
             } catch (e) {
               done.push(`${rewardText(r)} NOT paid (${e instanceof Error ? e.message : String(e)})`);
@@ -5218,7 +5321,11 @@ export function createGm(given: GmDeps) {
       const bounds = chain.map((q) => chronicleXp(q.tasks, tables.relics, tables.tierOne, rates));
       const [firstXp, ...laterXp] = bounds;
       const ownXp = xpItems(firstXp!);
-      await holdToBudget(player, chain.flatMap((q, i) => [{ what: `the quest "${q.title}"`, gifts: rewardGifts(q.rewards), options: chooseGifts(q.choose) }, nativeQuestXp(q.title, bounds[i]!)]), budgetArc, signal, undefined, true);
+      // a loot reward is checked, and counted at its table's worth per roll, as grant kind=loot would (#392)
+      const lootIn = [...new Set(chain.flatMap((q) => [...lootNames(q.rewards), ...lootNames(q.choose)]))];
+      if (lootIn.length) await lootRewardsPayable(signal);
+      const worth = await lootWorth(lootIn, signal);
+      await holdToBudget(player, chain.flatMap((q, i) => [{ what: `the quest "${q.title}"`, gifts: rewardGifts(q.rewards, worth), options: chooseGifts(q.choose, worth) }, nativeQuestXp(q.title, bounds[i]!)]), budgetArc, signal, undefined, true);
       if (!isService()) await holdUnknownChronicleXp(bounds);
       const asker = as ?? giver();
       // Something is put, or a scene is played, at the waypoint of a find task and of a scene's task:
@@ -5272,10 +5379,10 @@ export function createGm(given: GmDeps) {
         // quest alone).
         await store.dropPromises(THEN_REF(oid), d.iso());
         const from = { source: "quest" as const, ...(story ? { story } : {}), ...(budgetArc ? { arc: budgetArc } : {}), giver: asker };
-        for (const item of rewardGifts(spec.rewards)) await recordGift(player, item, "promised", { ...from, ref: `chronicle:${oid}`, text: spec.title });
+        for (const item of rewardGifts(spec.rewards, worth)) await recordGift(player, item, "promised", { ...from, ref: `chronicle:${oid}`, text: spec.title });
         // A reward with a choice is promised at the worth of its most valuable option, after the rewards (#402), and
         // that promise is kept by number: the pick is recorded as given when it is paid, and this promise let go.
-        const worst = mostValuable(chooseGifts(spec.choose));
+        const worst = mostValuable(chooseGifts(spec.choose, worth));
         if (worst?.gifts[0]) {
           await recordGift(player, worst.gifts[0], "promised", { ...from, ref: `chronicle:${oid}`, text: `${spec.title}: the reward to choose` });
           const promise = (await store.gifts({ ref: `chronicle:${oid}`, states: ["promised"], limit: 1 }))[0]?.n;
@@ -5283,8 +5390,8 @@ export function createGm(given: GmDeps) {
         }
         for (const item of ownXp) await recordGift(player, item, "promised", { ...from, ref: `chronicle:${oid}`, text: firstXp!.unknown.length ? `estimated game experience for completing "${spec.title}"` : `the game's own experience for completing "${spec.title}"` });
         for (const [i, q] of chain.slice(1).entries()) {
-          const choice = mostValuable(chooseGifts(q.choose))?.gifts[0];
-          for (const item of [...rewardGifts(q.rewards), ...(choice ? [choice] : []), ...xpItems(laterXp[i]!)]) await recordGift(player, item, "promised", { ...from, ref: THEN_REF(oid), text: `"${q.title}", after "${spec.title}"` });
+          const choice = mostValuable(chooseGifts(q.choose, worth))?.gifts[0];
+          for (const item of [...rewardGifts(q.rewards, worth), ...(choice ? [choice] : []), ...xpItems(laterXp[i]!)]) await recordGift(player, item, "promised", { ...from, ref: THEN_REF(oid), text: `"${q.title}", after "${spec.title}"` });
         }
       } catch (e) {
         return `${started}${movedText}\nit could not be remembered (${e instanceof Error ? e.message : String(e)}): its progress will not reach the story${promised ? ", and its rewards and the quest that follows are NOT set up" : ""}`;
@@ -5485,7 +5592,7 @@ export function createGm(given: GmDeps) {
                 // What a quest pays was decided when it was written: a reward above the table or over a budget waited for a person then.
                 const charged = record.arc ?? record.paysFor;
                 const from: GiftFrom = { source: "quest", ...(record.story ? { story: record.story } : {}), ...(charged ? { arc: charged } : {}), ref: key, text: title, ...(promised[i] ? { promise: promised[i].n } : {}), ...(record.asker ? { giver: record.asker } : {}) };
-                const out = await asService(() => api.grant({ player: record.player, kind: r.kind, name: r.name, count: r.count }, signal, from));
+                const out = await asService(() => api.grant(grantOf(record.player, r), signal, from));
                 paid.push(`${rewardText(r)} ${/result: .* ok /.test(out) ? "paid" : "sent, result not seen"}`);
               } catch (e) {
                 paid.push(`${rewardText(r)} NOT paid (${e instanceof Error ? e.message : String(e)})`);
@@ -5624,6 +5731,8 @@ export function createGm(given: GmDeps) {
     /** What is wrong with a theme's time as the game is now: a war region its table does not have (#499). */
     checkTheme: (theme: Pick<Content, "kind" | "data" | "starts" | "ends">): Promise<string[]> => themeUntilProblems(theme),
     checkArc: async (phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[]; until?: ArcPhase["until"] }>) => [...(await verifyWorld(phases)), ...(await untilProblems(phases))],
+    /** What one roll of each of these reviewed loot tables is worth at most (#392); rejects with the reason when one cannot be checked. */
+    lootWorth: (tables: readonly string[], signal?: AbortSignal) => lootWorth(tables, signal),
     /** The same, each problem with its phases (#590). */
     checkArcAt: async (phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[]; until?: ArcPhase["until"] }>) => [...(await verifyWorldAt(phases)), ...(await untilProblemsAt(phases))],
     /** The game's names by kind, for the forms' selects and for a check of one name that saves nothing (#432). */

@@ -4,15 +4,19 @@ import {
   aboveTable,
   arcBudgetLine,
   arcCost,
+  arcLootNames,
   BUDGET_DEFAULTS,
-  creditValue,
   CREDITS_CAP_DEFAULT,
+  creditValue,
   dayStart,
   fmt,
   givenTotals,
   insideFloor,
   left,
   LEVEL_MAX,
+  LOOT_UNPRICED_ROLL,
+  lootNames,
+  lootRewardText,
   mostValuable,
   overBudget,
   payoutAt,
@@ -177,5 +181,27 @@ describe("a reward with a choice (#402)", () => {
     expect(mostValuable([credits, { label: "Also 300", gifts: [{ kind: "credits", amount: 300 }] }])).toBe(credits);
     expect(mostValuable([])).toBeUndefined();
     expect(mostValuable(undefined)).toBeUndefined();
+  });
+});
+
+describe("a loot reward (#392)", () => {
+  const krayt = "creature/krayt_dragon_high";
+  it("counts each roll at its table's most, as the driver read it, and at a whole day when it was not read", () => {
+    const worth = new Map([[krayt, 8_700]]);
+    expect(rewardGifts([{ kind: "loot", name: krayt, count: 3 }], worth)).toEqual([{ kind: "loot", name: krayt, amount: 3, value: 26_100 }]);
+    expect(totalValue(rewardGifts([{ kind: "credits", count: 500 }, { kind: "loot", name: krayt }], worth))).toBe(9_200);
+    // a path that did not ask the driver counts too much, never too little
+    expect(rewardGifts([{ kind: "loot", name: krayt, count: 2 }])[0]?.value).toBe(2 * LOOT_UNPRICED_ROLL);
+    expect(arcCost([{ rewards: [{ kind: "loot", name: krayt, count: 2 }] }, { rewards: [{ kind: "static_item", name: "x" }] }], worth)).toBe(17_400 + 1_000);
+    expect(arcLootNames([{ rewards: [{ kind: "loot", name: krayt }, { kind: "credits" }] }, { rewards: [{ kind: "loot", name: krayt }] }])).toEqual([krayt]);
+    expect(lootNames([{ kind: "loot", name: "a/b" }, { kind: "static_item", name: "a/b" }])).toEqual(["a/b"]);
+  });
+
+  it("is said in words, and is never cut by the reward table (it pays no credits or experience)", () => {
+    expect(lootRewardText({ name: krayt, count: 2, level: 40 })).toBe(`2 rolls of the loot table ${krayt} at level 40`);
+    expect(lootRewardText({ name: krayt })).toBe(`1 roll of the loot table ${krayt} at the character's level`);
+    const r = { kind: "loot", name: krayt, count: 2, level: 40 };
+    expect(payoutAt([r], rewardTable(1))).toEqual({ pay: [r], cut: [] });
+    expect(aboveTable("q", "kira", rewardGifts([r], new Map([[krayt, 8_700]])), rewardTable(1))).toEqual([]);
   });
 });

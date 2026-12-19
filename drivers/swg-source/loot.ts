@@ -169,6 +169,7 @@ export function createLoot(d: LootDeps) {
     id: name,
     label: readable(name),
     detail: `Up to ${bound.worth.toLocaleString("en-US")} credits' worth per roll`,
+    worth: bound.worth,
   });
 
   return {

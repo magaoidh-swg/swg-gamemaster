@@ -11,6 +11,7 @@ import { CONTENT_ID, type ArcRun, type Content, type Store } from "./store.js";
 import { checkWorld, worldText, type WorldSpec } from "./world.js";
 import { check, RESOURCE_DAYS_MAX, sentence, WAR_SHARE_MIN, WAR_SIDES, warNow, type Condition, type Facts } from "./conditions.js";
 import { phaseAt, type PartPath } from "./located.js";
+import { LEVEL_MAX, LOOT_REWARD_COUNT_MAX, LOOT_REWARD_NAME } from "./budget.js";
 
 /** A phase's `until` (and a theme's): a fact of the game. A resource type is gone or has N days left, or a side holds a war region (packages/core/conditions.ts). */
 export type UntilCondition = Extract<Condition, { kind: "resource" | "war" }>;
@@ -88,12 +89,14 @@ export const ARC_COUNT_BY = ["story"] as const;
 /** The most a reward's count may be, and the shape of the item, experience type or buff it names. */
 export const ARC_REWARD_COUNT_MAX = 2_000_000_000;
 export const ARC_REWARD_NAME = /^[A-Za-z0-9_./:-]{1,200}$/;
-export const ARC_REWARD_KINDS = ["static_item", "credits", "xp", "buff"] as const;
+export const ARC_REWARD_KINDS = ["static_item", "credits", "xp", "buff", "loot"] as const;
 
 export interface ArcReward {
   kind: (typeof ARC_REWARD_KINDS)[number];
   name?: string;
   count?: number;
+  /** loot (#392): the level its rolls are made at; left out, each character's level when it is paid. */
+  level?: number;
 }
 
 export interface ArcPhase {
@@ -207,6 +210,16 @@ function checkRewards(value: unknown, n: number): ArcReward[] {
     const kind = r.kind as ArcReward["kind"];
     const count = typeof r.count === "string" && /^[0-9]+$/.test(r.count.trim()) ? Number(r.count) : r.count;
     if (count !== undefined && count !== null && (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > ARC_REWARD_COUNT_MAX)) throw new ArcProblem(`${what} count: a whole number of 1 or more`);
+    const level = typeof r.level === "string" && /^[0-9]+$/.test(r.level.trim()) ? Number(r.level) : r.level;
+    const hasLevel = level !== undefined && level !== null && level !== "";
+    if (hasLevel && kind !== "loot") throw new ArcProblem(`${what} level: only a loot reward has a level (the level its table is rolled at)`);
+    if (kind === "loot") {
+      // rolls of one of the game's reviewed loot tables (#392): which tables, and what a roll is worth, the driver checks
+      if (typeof r.name !== "string" || !LOOT_REWARD_NAME.test(r.name.trim())) throw new ArcProblem(`${what} name: a reviewed loot table, table or table:column (catalog kind=loot), such as creature/krayt_dragon_high`);
+      if (typeof count === "number" && count > LOOT_REWARD_COUNT_MAX) throw new ArcProblem(`${what} count: at most ${LOOT_REWARD_COUNT_MAX} rolls`);
+      if (hasLevel && (typeof level !== "number" || !Number.isInteger(level) || level < 1 || level > LEVEL_MAX)) throw new ArcProblem(`${what} level: a whole number from 1 to ${LEVEL_MAX}`);
+      return { kind, name: r.name.trim(), count: typeof count === "number" ? count : 1, ...(hasLevel ? { level: level as number } : {}) };
+    }
     if (kind === "credits") {
       if (typeof count !== "number") throw new ArcProblem(`${what}: credits need count, the amount`);
       return { kind, count };

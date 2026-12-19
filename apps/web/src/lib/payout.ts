@@ -103,12 +103,25 @@ export function payoutLevels(rewards: readonly Reward[], table: readonly TableRo
 }
 
 /**
+ * The line under a loot reward of a phase (#392): what is rolled, and what it counts as against the budgets, the most one
+ * roll of its table can make (the catalog row's worth), or that it is not known until a table is read.
+ */
+export function lootRowWords(worth: number | undefined, count: number | undefined): string {
+  const rolls = count ?? 1;
+  const said = "Rolled by the game from its own loot table, at the character's level when no level is given.";
+  if (worth === undefined) return `${said} Each roll counts against the budgets as the most its table can make, read from the game once a table is picked.`;
+  return `${said} Each roll counts against the budgets as the most its table can make: ${n(worth)} credits' worth${rolls > 1 ? `, ${n(worth * rolls)} for ${n(rolls)} rolls` : ""}.`;
+}
+
+/**
  * What one character who takes part is counted as against the arc's budget, in credits' worth: the service's own sum
  * (packages/core/budget.ts, creditValue). `tokens`: the items the service counts at a worth of their own, by name.
  */
-export function creditsWorth(rewards: readonly Reward[], tokens: Readonly<Record<string, number>> = {}): number {
+export function creditsWorth(rewards: readonly Reward[], tokens: Readonly<Record<string, number>> = {}, loot: Readonly<Record<string, number>> = {}): number {
   return rewards.reduce((s, r) => {
     const count = r.count ?? 1;
+    // a loot roll counts at the most its table can make (#392): its worth from the catalog; one not read yet counts nothing here
+    if (r.kind === "loot") return s + (r.name ? (loot[r.name] ?? 0) : 0) * Math.round(count);
     const token = r.kind === "static_item" && r.name ? tokens[r.name] : undefined;
     if (token !== undefined) return s + token * Math.round(count);
     if (r.kind === "credits") return s + Math.round(count);
@@ -132,9 +145,9 @@ export function rewardRules(held: boolean, budget: number | undefined): PayRule[
     [true, "Leave rewards empty when in doubt: a phase with none pays nothing, and that is a complete arc."],
     [true, "The game already pays for what players do in a phase. Its missions, quests and kills pay as always, whatever is written here."],
     [true, "Write a reward only for taking part itself. An arc is not a quest of the game, so the game's own quest rewards do not cover it."],
-    [true, "Items and buffs are paid as written, at every level."],
+    [true, "Items and buffs are paid as written, at every level. A loot roll gives what the game's own table rolls, at the level written or each character's own."],
     held ? [false, "Credits and experience above the reward table for a character's level are not paid."] : [true, "Credits and experience are paid as written, at every level."],
-    held ? [false, `A payout that would take the arc over ${of} is not paid. Credits count as they are, 10 experience as 1, an item as 1,000, a buff as 100.`] : [true, "No budget stops a payout."],
+    held ? [false, `A payout that would take the arc over ${of} is not paid. Credits count as they are, 10 experience as 1, an item as 1,000, a buff as 100, a loot roll as the most its table can make.`] : [true, "No budget stops a payout."],
   ];
 }
 

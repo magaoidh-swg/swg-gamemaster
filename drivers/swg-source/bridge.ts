@@ -342,8 +342,8 @@ export const PROP_TEMPLATE_PATTERN = /^object\/(static|tangible)\/[a-z0-9_/]{1,1
 export const PROP_MINUTES_MAX = 720;
 /** Most tasks the game keeps open together (its "phase"). */
 export const CHRONICLE_TOGETHER_MAX = 4;
-/** What a chronicle can pay when it completes: the grant kinds that are safe to promise in a quest's text. */
-export const CHRONICLE_REWARD_KINDS = ["static_item", "credits", "xp", "buff"] as const;
+/** What a chronicle can pay when it completes: the grant kinds that are safe to promise in a quest's text, and rolls of a reviewed loot table (#392). */
+export const CHRONICLE_REWARD_KINDS = ["static_item", "credits", "xp", "buff", "loot"] as const;
 export const CHRONICLE_REWARDS_MAX = 5;
 /** Most chronicles in one chain (a quest, and the quests that follow it). */
 export const CHRONICLE_CHAIN_MAX = 5;

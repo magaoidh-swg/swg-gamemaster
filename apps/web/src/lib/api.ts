@@ -573,7 +573,14 @@ export interface StudioInfo {
 }
 
 /** "500 credits", "item_x x2", "2000 quest_combat xp", "buff burstRun". */
-export const rewardText = (r: ArcReward) => (r.kind === "credits" ? `${r.count ?? "?"} credits` : r.kind === "xp" ? `${r.count ?? "?"} ${r.name ?? "?"} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name ?? "?"}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
+export const rewardText = (r: ArcReward) =>
+  r.kind === "credits"
+    ? `${r.count ?? "?"} credits`
+    : r.kind === "xp"
+      ? `${r.count ?? "?"} ${r.name ?? "?"} xp`
+      : r.kind === "loot"
+        ? `${r.count ?? 1} roll${(r.count ?? 1) === 1 ? "" : "s"} of the loot table ${r.name ?? "?"}${r.level ? ` at level ${r.level}` : ""}`
+        : `${r.kind === "buff" ? "buff " : ""}${r.name ?? "?"}${r.count && r.count > 1 ? ` x${r.count}` : ""}`;
 
 /** A place on a planet's own map, as a player sees it in game. */
 export interface MapPlace {

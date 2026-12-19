@@ -21,6 +21,7 @@ import { changesSomething, withApprovals } from "./approvals.ts";
 import { callLog } from "../../packages/core/calllog.ts";
 import { saveMode, modesView, policyFrom, roleContext } from "./modes.ts";
 import { gives, MODES, OPERATOR_BLOCKED as OPERATOR_BLOCKED_TOOLS, refusal, roleNamed, roleOptions } from "./roles.ts";
+import { checkPlan } from "../../packages/core/plan.ts";
 import { holds as holdsTool } from "../../packages/core/roles.ts";
 import { createServer } from "./server.ts";
 import { CITY_RANK_TABLE, MASTER_ITEM_TABLE, NO_TRADE_TABLES, REGION_TABLE } from "./fit.ts";
@@ -10057,7 +10058,7 @@ describe("direct loot grants (#392)", () => {
   it("lists a checked table and refuses the roll on Bridge 10", async () => {
     const { server, calls } = await boot(undefined, ["kira"], true, { lootFiles: LOOT_FILES, helloBridge: 10 });
     expect((await server.gm.lookup.search("loot", "krayt_dragon_low", 20)).rows).toEqual([
-      { id: LOOT_NAME, label: "Krayt dragon low", detail: "Up to 1,000 credits' worth per roll" },
+      { id: LOOT_NAME, label: "Krayt dragon low", detail: "Up to 1,000 credits' worth per roll", worth: 1000 },
     ]);
     await expect(server.gm.grant(LOOT_ARGS)).rejects.toThrow(/lootGrant=1.*the game runs bridge 10/);
     expect(calls.filter((c) => c.method === "grant")).toEqual([]);
@@ -11546,5 +11547,220 @@ describe("bridge 10: a story step that waits for what the game notices (#556, #5
     await expect(server.gm.draft(herald({ notice: "task", quest: "naboo_theed_herald", task: 2 }))).rejects.toThrow(
       /the plan has 1 notice step\(s\), and the game's bridge cannot be asked to notice anything \(interest\): this service speaks GM bridge 10; the game runs bridge 9/,
     );
+  });
+});
+
+// A reward of kind loot wherever rewards are declared (#392): a chronicle's, a story's quest, a reward with a choice, an
+// arc's phase. Checked and counted when written, paid once by the same grant kind=loot a person or an agent calls.
+const KRAYT = "creature/krayt_dragon_high";
+const RIFLE = "weapon_rifle_drop_lvl70_02_01";
+/** One outcome worth 8,700 credits (the master item's value): a roll counts at that, never at an object's 1,000. */
+const KRAYT_FILES = { [`loot_types/${KRAYT}.tab`]: "strItems\ns\nweapons/ris\n", "loot_items/weapons/ris.tab": `strItemType\ns\n${RIFLE}\n` };
+const REWARD_GAME = { lootFiles: KRAYT_FILES, lootGrant: true, helloBridge: 10, lootMakes: [RIFLE] };
+const ROLL = 8_700;
+
+describe("loot rewards (#392)", () => {
+  const quest = {
+    player: "kira",
+    action: "create",
+    title: "The Krayt's Hoard",
+    text: "Find the bones. Dravis lets you keep what you dig out.",
+    by: "Dravis",
+    tasks: [{ relic: "relic_goto_global_generic", title: "Find the bones", text: "Go to the bones.", planet: "tatooine", x: 120, z: -5200, place: "The bones" }],
+  };
+  const loot = (count = 2, level?: number) => ({ kind: "loot", name: KRAYT, count, ...(level ? { level } : {}) });
+  const event = (kind: string, extra: Record<string, unknown> = {}) => {
+    const raw = { ts: "2026-12-16T12:10:00Z", type: "chronicle", player: "kira", oid: "700", kind, title: "x", tasks: 1, ...extra };
+    return { ...raw, raw: JSON.stringify(raw) };
+  };
+  const made = async (more: Record<string, unknown> = {}, online = ["kira"]) => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-loot-reward-")), "stories.db");
+    // the same object the fake game reads, so a test can change what it answers (lootFailure) as it goes
+    for (const [k, v] of Object.entries(REWARD_GAME)) if (!(k in more)) more[k] = v;
+    const game = await boot(file, online, true, more);
+    const store = await sharedStore({ file }, {});
+    const rolls = () => game.calls.filter((c) => c.method === "grant" && c.params.kind === "loot").map((c) => c.params);
+    const lootGifts = async () => (await store.gifts({ player: "kira", states: ["promised", "given", "dropped"] })).filter((g) => g.kind === "loot").sort((a, b) => a.n - b.n).map((g) => `${g.state} ${g.amount} ${g.value}`);
+    return { ...game, file, store, rolls, lootGifts };
+  };
+
+  it("a chronicle's loot reward is checked and promised at the table's most per roll when written, and paid once by grant kind=loot when it completes", async () => {
+    const { server, store, rolls, lootGifts } = await made();
+    const started = await server.gm.chronicle({ ...quest, rewards: [{ kind: "credits", count: 100 }, loot(2, 40)] });
+    expect(started).toContain(`when it completes this server pays 100 credits, 2 rolls of the loot table ${KRAYT} at level 40, with no agent needed`);
+    // two rolls of a table whose most is one 8,700-credit rifle: 17,400, not two objects at 1,000
+    expect(await lootGifts()).toEqual([`promised 2 ${2 * ROLL}`]);
+    expect(rolls()).toEqual([]);
+
+    await server.gm.gameEvents([event("complete")]);
+    expect(rolls()).toEqual([expect.objectContaining({ player: "kira", kind: "loot", name: KRAYT, count: "2", level: "40", allow: RIFLE })]);
+    // the promise became the gift, at what the game made: one rifle
+    expect(await lootGifts()).toEqual([`given 1 ${ROLL}`]);
+    expect(await store.giftSum({ player: "kira", states: ["promised"] })).toBe(0);
+    // reported again (a reader that restarted): nothing is rolled twice
+    await server.gm.gameEvents([event("complete")]);
+    expect(rolls()).toHaveLength(1);
+  });
+
+  it("a loot reward with no level is rolled at the character's level when it is paid", async () => {
+    const { server, rolls } = await made();
+    await server.gm.chronicle({ ...quest, rewards: [loot(1)] });
+    await server.gm.gameEvents([event("complete")]);
+    expect(rolls()).toEqual([expect.objectContaining({ count: "1", level: "34" })]);
+  });
+
+  it("refuses a loot reward the grant would refuse when the quest is written, before anything is sent", async () => {
+    const { server, calls } = await made();
+    const write = (rewards: unknown[]) => server.gm.chronicle({ ...quest, rewards });
+    await expect(write([{ kind: "loot", name: "creature/not_reviewed", count: 1 }])).rejects.toThrow(/reviewed loot table/);
+    await expect(write([{ kind: "loot", name: "Creature/Krayt", count: 1 }])).rejects.toThrow(/reviewed loot table/);
+    await expect(write([loot(51)])).rejects.toThrow(/reward 1 count \(the rolls\)/);
+    await expect(write([{ ...loot(1), level: 91 }])).rejects.toThrow(/reward 1 level/);
+    await expect(write([{ kind: "static_item", name: "item_stimpack_a_02_01", level: 5 }])).rejects.toThrow(/only a loot reward has a level/);
+    expect(calls.filter((c) => c.method === "chronicle" || c.method === "grant")).toEqual([]);
+
+    // a table that can roll something that may not be given
+    const terminal = await made({ lootFiles: { ...KRAYT_FILES, "loot_items/weapons/ris.tab": `strItemType\ns\n${RIFLE}\nitem_fixture_terminal\n` } });
+    await expect(terminal.server.gm.chronicle({ ...quest, rewards: [loot(1)] })).rejects.toThrow(`the loot reward ${KRAYT} cannot be paid: the table can roll`);
+    // a game whose bridge cannot roll: refused when written, not when the quest completes
+    const old = await made({ lootGrant: false });
+    await expect(old.server.gm.chronicle({ ...quest, rewards: [loot(1)] })).rejects.toThrow(/needs a game bridge that reports lootGrant=1 \(the game runs bridge 10\)/);
+    for (const g of [terminal, old]) expect(g.calls.filter((c) => c.method === "chronicle" || c.method === "grant")).toEqual([]);
+  }, 20000);
+
+  it("counts a loot reward against the character's day at the table's most, where an object would pass", async () => {
+    const { server, calls } = await made({ budgetCharacterDay: 5_000 + GO_QUEST_VALUE });
+    // an item is counted at 1,000: inside the day
+    expect(await server.gm.chronicle({ ...quest, rewards: [{ kind: "static_item", name: "item_stimpack_a_02_01" }] })).toContain("pays item_stimpack_a_02_01");
+    // one roll can make an 8,700-credit rifle: over the day, so a person decides, and nothing is written
+    const drafts = calls.filter((c) => c.method === "chronicle" && c.params.action === "draft").length;
+    await expect(server.gm.chronicle({ ...quest, title: "Richer", rewards: [loot(1)] })).rejects.toThrow(/needs a person's approval[^]*credits today/);
+    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "draft")).toHaveLength(drafts);
+  });
+
+  it("a reward with a choice may be loot: promised at its table's most, rolled once for the pick; a roll the game refuses (a full inventory) waits and is paid once later", async () => {
+    const more: Record<string, unknown> = {};
+    const { server, rolls, lootGifts, calls } = await made(more);
+    const login = () => {
+      const raw = { ts: "2026-12-16T13:00:00Z", type: "login", player: "Kira", oid: "2", scene: "tatooine" };
+      return { ...raw, raw: JSON.stringify(raw) } as never;
+    };
+    const rc = () => calls.filter((c) => c.method === "ask" && c.params.action !== "close" && c.params.ask?.startsWith("rc-700")).at(-1)?.params.ask ?? "rc-700";
+    const started = await server.gm.chronicle({ ...quest, choose: [{ label: "A share of the hoard", ...loot(1, 60) }, { label: "Three hundred credits", kind: "credits", count: 300 }] });
+    expect(started).toContain(`"A share of the hoard" (1 roll of the loot table ${KRAYT} at level 60)`);
+    // the most valuable option is the roll: 8,700
+    expect(await lootGifts()).toEqual([`promised 1 ${ROLL}`]);
+    await server.gm.gameEvents([event("complete")]);
+    expect(rolls()).toEqual([]);
+
+    // the inventory is full: the bridge refuses before it rolls, nothing is given, the choice waits with its promise
+    more.lootFailure = "loot grant refused: the inventory has room for 0 of 1";
+    await server.gm.gameEvents([answerEvent(rc(), "choice", { index: 0 })]);
+    expect(rolls()).toHaveLength(1);
+    // the refused roll's own record is dropped (the game gave nothing); the choice's promise still holds
+    expect(await lootGifts()).toEqual([`promised 1 ${ROLL}`, `dropped 1 ${ROLL}`]);
+
+    // room again: the window opens at the next login, and the pick is rolled once
+    delete more.lootFailure;
+    await server.gm.gameEvents([login()]);
+    await server.gm.gameEvents([answerEvent(rc(), "choice", { index: 0 })]);
+    expect(rolls()).toHaveLength(2);
+    expect(rolls()[1]).toMatchObject({ kind: "loot", name: KRAYT, count: "1", level: "60" });
+    // the promise of the most valuable option is let go, the roll is the gift
+    expect(await lootGifts()).toEqual([`dropped 1 ${ROLL}`, `dropped 1 ${ROLL}`, `given 1 ${ROLL}`]);
+    // a second answer to the same window pays nothing
+    await server.gm.gameEvents([answerEvent(rc(), "choice", { index: 0 })]);
+    expect(rolls()).toHaveLength(2);
+  });
+
+  it("a story's quest pays loot: checked at save with the part that holds it, reserved at its most when started, paid when the quest completes", async () => {
+    const { server, store, rolls, lootGifts } = await made();
+    const story = (rewards: unknown[], choose?: unknown[]) => ({
+      kind: "story",
+      title: "The Krayt's Hoard",
+      summary: "Dravis lets the finder keep what they dig out of the bones.",
+      text: "A krayt died in the dunes. Whoever finds the bones keeps a share.",
+      data: { by: "Dravis", level: 40, quests: [{ title: "The Krayt's Hoard", text: "Find the bones.", steps: [{ kind: "go", title: "To the bones", text: "Find them.", planet: "tatooine", x: 3600, z: -4780, place: "The bones" }], rewards, ...(choose ? { choose } : {}) }] },
+    });
+    // the name check and the catalog's check, each with the path to the reward that holds it
+    const plan = (rewards: unknown[], choose?: unknown[]) => checkPlan(story(rewards, choose).data);
+    expect(await server.gm.checkStoryAt(plan([{ kind: "loot", name: "creature/not_reviewed", count: 1 }]))).toEqual([expect.objectContaining({ text: expect.stringContaining('the game has no reviewed loot table named "creature/not_reviewed"'), at: [["quests", 0, "rewards", 0]] })]);
+    const unread = await made({ lootFiles: { ...KRAYT_FILES, "loot_items/weapons/ris.tab": `strItemType\ns\n${RIFLE}\nitem_fixture_unread\n` } });
+    expect(await unread.server.gm.checkStoryAt(plan([], [{ label: "Credits", kind: "credits", count: 10 }, { label: "A share", ...loot(1) }]))).toEqual([expect.objectContaining({ text: expect.stringContaining(`the loot reward ${KRAYT} cannot be paid: the table can roll`), at: [["quests", 0, "choose", 1]] })]);
+    const old = await made({ lootGrant: false });
+    expect(await old.server.gm.checkStoryAt(plan([loot(1)]))).toEqual([expect.objectContaining({ text: expect.stringContaining("lootGrant=1"), at: [["quests", 0, "rewards", 0]] })]);
+    await expect(old.server.gm.draft(story([loot(1)]))).rejects.toThrow(/lootGrant=1/);
+    await expect(server.gm.draft(story([{ kind: "loot", name: "creature/not_reviewed" }]))).rejects.toThrow(/reviewed loot table/);
+
+    const saved = await server.gm.draft(story([loot(2)]));
+    expect(saved).toContain(`Pays: 2 rolls of the loot table ${KRAYT} at the character's level`);
+    const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await server.gm.story({ action: "start", plan: id, player: "kira" });
+    // the quest is written with its loot reward, promised at the table's most per roll
+    expect(await lootGifts()).toEqual([`promised 2 ${2 * ROLL}`]);
+    await server.gm.gameEvents([event("task", { task: 1 }), event("complete")]);
+    expect(rolls()).toEqual([expect.objectContaining({ kind: "loot", name: KRAYT, count: "2", level: "34" })]);
+    expect(await lootGifts()).toEqual([`given 1 ${ROLL}`]);
+  }, 20000);
+
+  it("a story start that would pass the day at an object's 1,000 but not at the table's most is held, and its reservation counts the most", async () => {
+    const { server, store } = await made({ budgetCharacterDay: 10_000 });
+    const one = (n: number) => ({ kind: "story", title: `Bones ${n}`, summary: "x", text: "x", data: { by: "Dravis", quests: [{ title: `Bones ${n}`, text: "x", steps: [{ kind: "message", title: "Call", text: "x", message: "Go." }], rewards: [loot(1)] }] } });
+    const id = /draft (\S+) saved/.exec(await server.gm.draft(one(1)))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await server.gm.story({ action: "start", plan: id, player: "kira" });
+    expect((await store.gifts({ player: "kira", states: ["promised"] })).find((g) => g.kind === "loot")).toMatchObject({ value: ROLL });
+    // a second one: 8,700 + 8,700 is over the day of 10,000 (two objects would have been 2,000)
+    const second = /draft (\S+) saved/.exec(await server.gm.draft(one(2)))?.[1] ?? "";
+    await store.setContentState(second, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await expect(server.gm.story({ action: "start", plan: second, player: "kira" })).rejects.toThrow(/needs a person's approval[^]*credits today/);
+  });
+
+  it("an arc's phase pays loot: refused at save for a table outside the catalog, counted at its most in the arc's cost, paid at once or at the next login, once", async () => {
+    const online = ["kira"];
+    const { server, store, calls } = await made({ budgetArc: 500_000 }, online);
+    const arc = (rewards: unknown[]) => ({
+      kind: "arc",
+      title: "The Krayt Season",
+      summary: "The dragons come down from the Jundland.",
+      text: "Krayt bones turn up in the dunes.",
+      data: { phases: [{ title: "The bones", text: "Find them.", count: 2, counts: "bones found", rewards }, { title: "After", text: "Quiet." }] },
+    });
+    await expect(server.gm.draft(arc([{ kind: "loot", name: "creature/not_reviewed", count: 1 }]))).rejects.toThrow(/reviewed loot table/);
+    expect(await server.gm.checkArcAt([{ title: "The bones", rewards: [loot(51)] }])).toEqual([expect.objectContaining({ text: expect.stringContaining("asks for 51 rolls, and at most 50"), at: [["phases", 0, "rewards", 0]] })]);
+    const id = /draft (\S+) saved/.exec(await server.gm.draft(arc([loot(2, 50)])))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const started = await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }));
+    expect(started).toContain(`Its phases pay ${(2 * ROLL).toLocaleString("en-US")} credits' worth to a character who takes part in all of them`);
+    expect(await server.gm.arc({ action: "read", arc: id })).toContain(`pays those who took part: 2 rolls of the loot table ${KRAYT} at level 50`);
+    // kira took part (a person stands behind it), tobin too; only kira is online when the phase ends
+    for (const player of ["kira", "tobin"]) await asPerson("operator", () => server.gm.arc({ action: "credit", arc: id, player, text: "found bones" }));
+    await server.gm.arc({ action: "count", arc: id, n: 2 });
+    await server.gm.payPending();
+    const rolls = () => calls.filter((c) => c.method === "grant" && c.params.kind === "loot").map((c) => `${c.params.player} ${c.params.name} ${c.params.count} L${c.params.level}`);
+    expect(rolls()).toEqual([`kira ${KRAYT} 2 L50`]);
+    expect((await store.gifts({ arc: id, states: ["given"] })).map((g) => `${g.player} ${g.kind} ${g.value}`)).toEqual([`kira loot ${ROLL}`]);
+    // tobin logs in: paid then, once
+    online.push("tobin");
+    const login = { ts: "2026-12-16T13:00:00Z", type: "login", player: "Tobin", oid: "2", scene: "tatooine" };
+    await server.gm.gameEvents([{ ...login, raw: JSON.stringify(login) }]);
+    await server.gm.payPending();
+    await server.gm.gameEvents([{ ...login, raw: JSON.stringify(login) }]);
+    expect(rolls()).toEqual([`kira ${KRAYT} 2 L50`, `tobin ${KRAYT} 2 L50`]);
+    expect(await store.payouts({ arc: id, pending: true })).toEqual([]);
+  });
+
+  it("an arc whose loot is worth more than its budget cannot start, counted at the table's most", async () => {
+    const { server, store } = await made({ budgetArc: 3 * ROLL - 1 });
+    const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "Too rich", summary: "x", text: "x", data: { phases: [{ title: "One", text: "x", rewards: [loot(3)] }] } }))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await expect(asPerson("operator", () => server.gm.arc({ action: "start", arc: id }))).rejects.toThrow(`its phases pay ${(3 * ROLL).toLocaleString("en-US")} credits' worth`);
+  });
+
+  it("a quest's loot reward is earned under Official, as an item reward is; a grant of loot an agent asks for is not", async () => {
+    expect(gives("chronicle", { action: "create", rewards: [loot(1)] })).toBe("earned");
+    expect(gives("chronicle", { action: "create", choose: [{ label: "a", ...loot(1) }, { label: "b", kind: "credits", count: 1 }] })).toBe("earned");
+    expect(gives("grant", { player: "kira", ...loot(1) })).toBe(true);
   });
 });

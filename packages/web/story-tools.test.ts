@@ -95,7 +95,7 @@ describe("set_story", () => {
     expect(refusal({ quests: [quest({ steps: [{ kind: "go", title: "The well" }] })] })).toEqual(["quest 1, step 1: text is needed."]);
     // a field of another kind of step is not a field of this one: the form would not show it
     expect(refusal({ quests: [quest({ steps: [{ ...go, creature: "tusken_raider" }] })] })).toEqual(["quest 1, step 1: creature is for kind hunt, not for go. Leave it out."]);
-    expect(refusal({ quests: [quest({ rewards: [{ kind: "credits", name: "credits", count: 100 }] })] })).toEqual(["quest 1, reward 1: name is for kind static_item, xp, buff, not for credits. Leave it out."]);
+    expect(refusal({ quests: [quest({ rewards: [{ kind: "credits", name: "credits", count: 100 }] })] })).toEqual(["quest 1, reward 1: name is for kind static_item, xp, buff, loot, not for credits. Leave it out."]);
     expect(refusal({ quests: [quest({ steps: [{ ...go, reward: 5 }] })] })[0]).toMatch(/^quest 1, step 1: it has no field reward\. It has: kind, title, text, /);
     expect(refusal({ quests: [quest({ steps: [{ ...hunt, count: 0 }] })] })).toEqual([`quest 1, step 1: count: a whole number from 1 to ${steps?.items?.properties?.count?.maximum}.`]);
     expect(refusal({ quests: [quest({ steps: [{ ...go, x: "east" }] })] })).toEqual([`quest 1, step 1: x: a whole number from ${steps?.items?.properties?.x?.minimum} to ${steps?.items?.properties?.x?.maximum}.`]);
