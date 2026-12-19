@@ -1662,8 +1662,11 @@ detaches the observer; a page it still cannot close then fails the clean with `h
 failed: a window could not be closed (page=<ids>), after <n> objects cleaned; the observer stays`.
 Those closes write no `answer`. The service answers the refusal with one sentence (`no window was
 opened: a handback clean of <Name> is running in the game, and no window opens until it ends (its
-handback event)`), and at the character's `handback` event ends every window it had open for them,
-as [windows and what closes them](#windows-and-what-closes-them-bridge-10) says.
+handback event)`), and at the character's `handback` event that ends `cleaned` ends every window it had
+open for them, as [windows and what closes them](#windows-and-what-closes-them-bridge-10) says. A clean that
+ends `stopped` (it may not have begun) or `failed` (the observer stays, and a window may still be up) ends
+none: those windows stay open, an answer still counts, and their time or lease ends them with a close the
+observer answers.
 
 After a clean **the character has no observer** until its next login, when the game's
 `base_player.OnLogin` attaches `gm.gm_bridge_player` again (outside handback mode it then stays).

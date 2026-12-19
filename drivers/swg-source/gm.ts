@@ -5438,8 +5438,12 @@ export function createGm(given: GmDeps) {
           if (ev.type === "handback" || ev.type === "login" || ev.type === "result") tens.heard(ev);
           if (ev.type === "handback") {
             // a handback clean closed the character's windows and countdown bar (bridge 10): what was open is ended here too
-            // (not waited for: handback mode's events come for every character of a game server at once; none of these throws)
-            const who = ev.player?.split(" ")[0];
+            // (not waited for: handback mode's events come for every character of a game server at once; none of these throws).
+            // Only a clean that ended `cleaned` closed them: a `stopped` one may never have begun and a `failed` one keeps the
+            // observer and may leave a window up, so their records stay open, an answer still counts, and their time or
+            // lease ends them with a close the observer answers (#596)
+            const clean = parseHandbackClean(ev.detail ?? "");
+            const who = clean?.how === "cleaned" ? clean.player.split(" ")[0] : undefined;
             if (who) void cleanedWindows(who, ev.ts);
             continue;
           }

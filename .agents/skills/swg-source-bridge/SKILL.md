@@ -57,6 +57,8 @@ What bridge 10's trials taught (2026-12-19):
   nothing that waits for one; the game's `CustomerService` log channel is the record of that logout.
   Why: the third trial's closes after a clean all timed out with a false warning, and a client's
   logout script waited 180 s for an event that never came (#596).
+  Only a clean that ended `cleaned` closed the windows: read the event with `parseHandbackClean`, never
+  `ev.type === "handback"` alone (a `stopped` or `failed` one leaves them up, and its observer answers a close).
 - **Never guess who closed a window.** A confirmed close the service did not send is "closed in the
   game; the service does not know by whom" (`closedAsk`, `SentCloses` in `windows.ts`). Why: a
   console close was recorded as a later lease end and a later clean (#596).

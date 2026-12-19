@@ -7815,6 +7815,77 @@ describe("bridge 10: windows end at their time, their lease, a login or a clean 
     expect(closes(calls)).toHaveLength(before);
   });
 
+  it("ask action=close refuses a ticket's, a report's and an offer's question, and sends nothing (#596)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-ends-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true);
+    const asked = /question (qa-\S+) is open/.exec(await server.gm.ask({ player: "kira", text: "Do you take the job?" }))?.[1] ?? "";
+    // the same open question kept as each of the three that belong to something else, as their own openings keep them
+    const store = await sharedStore({ file }, {});
+    const q = JSON.parse((await store.kvGet(`ask:${asked}`)) ?? "{}");
+    const owned = [
+      { id: "qt-seeded", purpose: "ticket:7", owner: "ticket 7" },
+      { id: "qr-seeded", purpose: "report:8", owner: "the report of ticket 8" },
+      { id: "qo-seeded", purpose: "offer:the-lost-crate", owner: "a story a character offered" },
+    ];
+    for (const o of owned) await store.kvSet(`ask:${o.id}`, JSON.stringify({ ...q, id: o.id, purpose: o.purpose, by: "service" }));
+    const before = closes(calls).length;
+    for (const o of owned) {
+      await expect(server.gm.ask({ action: "close", id: o.id })).rejects.toThrow(`question ${o.id} belongs to ${o.owner}, not to this tool: it ends with what it belongs to`);
+      expect(JSON.parse((await store.kvGet(`ask:${o.id}`)) ?? "{}")).toMatchObject({ state: "open" });
+    }
+    // a story's window is not a question of this tool either
+    await expect(server.gm.ask({ action: "close", id: "qs-run-1" })).rejects.toThrow("no question qs-run-1");
+    expect(closes(calls)).toHaveLength(before);
+  });
+
+  it("ask action=close closes only the asker's own question; an operator closes any (#596)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-ends-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true);
+    const as = (name: string, args: Record<string, unknown>) => asCaller({ tool: "ask", args, role: "gamemaster", client: "", policy: "none", passed: [], agent: { id: name, name } as never }, () => server.gm.ask(args));
+    const open = async (name: string) => /question (qa-\S+) is open/.exec(await as(name, { player: "kira", text: "Do you take the job?" }))?.[1] ?? "";
+    const mine = await open("Vela");
+    const theirs = await open("Orin");
+    // another agent's question: refused in one sentence, and nothing is sent
+    await expect(as("Vela", { action: "close", id: theirs })).rejects.toThrow(`question ${theirs} was asked by Orin, not by Vela: only who asked it, or an operator, closes it, and nothing was sent`);
+    expect(closes(calls, theirs)).toEqual([]);
+    expect(await server.gm.ask({ action: "answer", id: theirs, wait_seconds: 0 })).toContain("still open");
+    // its own: closed
+    expect(await as("Vela", { action: "close", id: mine })).toContain("(this service closed it)");
+    // an operator closes any
+    expect(await asPerson("operator", () => server.gm.ask({ action: "close", id: theirs }))).toContain("(this service closed it)");
+    expect(closes(calls, theirs)).toEqual([`kira ${theirs}`]);
+  });
+
+  it("a handback clean that stopped before it began, or failed, leaves the windows open and sends no close: only a clean that ended cleaned ends them (#596)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-ends-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true);
+    const open = async () => /question (qa-\S+) is open/.exec(await server.gm.ask({ player: "kira", text: "Do you take the job?" }))?.[1] ?? "";
+    const q = await open();
+    const ended = (detail: string, id: string) => {
+      tick += 1000;
+      const raw = { ts: new Date(tick).toISOString(), type: "handback", id, player: "Kira", oid: "8100", how: "planet", ok: false, detail };
+      return { ...raw, raw: JSON.stringify(raw) } as never;
+    };
+    await server.gm.gameEvents([ended("handback Kira stopped: handback mode resumed before the clean began", "h3")]);
+    await server.gm.gameEvents([ended("handback Kira failed: a window could not be closed (page=700001), after 3 objects cleaned; the observer stays", "h4")]);
+    // a failed clean result of an operator's clean of one character leaves it too
+    tick += 1000;
+    const result = { ts: new Date(tick).toISOString(), type: "result", id: "op-clean-2", ok: false, player: "Kira", detail: "handback Kira failed: the inventory could not be read; the observer stays" };
+    await server.gm.gameEvents([{ ...result, raw: JSON.stringify(result) } as never]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await server.gm.ask({ action: "answer", id: q, wait_seconds: 0 })).toContain("still open");
+    expect(closes(calls, q)).toEqual([]);
+    // the answer still counts
+    await server.gm.gameEvents([answerEvent(q, "yes", { kind: "yesno" })]);
+    expect(await server.gm.ask({ action: "answer", id: q, wait_seconds: 0 })).toContain(": answered yes");
+    // and its time ends one that is never answered, with a close the observer answers
+    const later = await open();
+    await server.gm.gameEvents([ended("handback Kira failed: a window could not be closed (page=700002), after 1 objects cleaned; the observer stays", "h5")]);
+    tick += 61 * 60_000;
+    expect(await server.gm.sweepAsks()).toBe(1);
+    expect(closes(calls, later)).toEqual([`kira ${later}`]);
+  });
+
   it("a window's seconds are counted from its end right before it is sent: one whose time ran out during the checks before it is not sent", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-ends-")), "stories.db");
     const { server, calls, world } = await boot(file, ["kira"], true);

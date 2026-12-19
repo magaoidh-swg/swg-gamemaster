@@ -12,6 +12,7 @@
  * uses), so the made-up game of the tests plays the game's part.
  */
 import { asService, callerNow, needsPerson } from "../../packages/core/approvals.js";
+import { OPERATOR_ROLE } from "../../packages/core/roles.js";
 import { phasesOf } from "../../packages/core/arc.js";
 import { categoryLabel } from "../../packages/core/places.js";
 import type { OfferBound } from "../../packages/core/offers.js";
@@ -438,6 +439,12 @@ export function createVerbs(d: VerbDeps) {
     });
   }
 
+  /** Who asks, as a question keeps it (`by`): the agent its token named, else the role and its client; "service" for the service's own. */
+  const askedBy = (): string => {
+    const c = callerNow();
+    return c ? (c.agent?.name ?? (c.client ? `${c.role} (${c.client})` : c.role)) : "service";
+  };
+
   /** Open a question and remember it, so that its answer, or no answer, is recorded. An offer's binding is kept with it before its window is sent (#500). */
   async function openQuestion(o: { player: string; kind: AskKind; title: string; text: string; choices?: string[]; minutes: number; purpose: Question["purpose"]; prefix: string; turn?: number; offer?: OfferBound }, signal?: AbortSignal): Promise<Question> {
     await need("ask", signal);
@@ -452,7 +459,7 @@ export function createVerbs(d: VerbDeps) {
       ...(o.choices ? { choices: o.choices } : {}),
       asked,
       expires: new Date(Date.parse(asked) + o.minutes * 60_000).toISOString(),
-      by: c ? (c.agent?.name ?? (c.client ? `${c.role} (${c.client})` : c.role)) : "service",
+      by: askedBy(),
       purpose: o.purpose,
       ...((o.turn ?? c?.turn) !== undefined ? { turn: o.turn ?? c?.turn } : {}),
       state: "open",
@@ -808,7 +815,7 @@ export function createVerbs(d: VerbDeps) {
    * (`ask action=close`), and it is recorded as "no answer" only when the game confirms the close (`closed ask=…` or
    * `no window ask=…`, windows.ts `closeCertain`); otherwise it stays open and "closing" (an answer still counts) and the
    * clock sends the close again. An answer the game already wrote wins. A ticket's, a report's or an offer's question ends
-   * with what it belongs to, never here.
+   * with what it belongs to, never here; another agent's question is closed only by who asked it, or an operator.
    */
   async function closeQuestion(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
     if (typeof p.id !== "string" || !ASK_ID.test(p.id.trim())) throw new Refusal("id: the question's id, as action=open gave it");
@@ -819,6 +826,9 @@ export function createVerbs(d: VerbDeps) {
       const owner = q.purpose.startsWith("ticket:") ? `ticket ${q.purpose.slice(7)}` : q.purpose.startsWith("report:") ? `the report of ticket ${q.purpose.slice(7)}` : "a story a character offered";
       throw new Refusal(`question ${id} belongs to ${owner}, not to this tool: it ends with what it belongs to`);
     }
+    // only who asked it closes it; an operator (or a person behind the call) closes any (#596)
+    const c = callerNow();
+    if (c && c.role !== OPERATOR_ROLE && c.person === undefined && q.by !== askedBy()) throw new Refusal(`question ${id} was asked by ${q.by}, not by ${askedBy()}: only who asked it, or an operator, closes it, and nothing was sent`);
     if (q.state !== "open") return `nothing was sent: ${questionLine(q, Date.parse(d.iso()))}`;
     await need("ask", signal);
     const r = await endQuestion(id, "service");
