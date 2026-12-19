@@ -2,8 +2,7 @@
  * What of the game's events starts a turn of this application's own agents (issue #211). The
  * service reads the bridge's event file itself (server.ts); after each read it hands the new events
  * here, and each one worth waking an agent for becomes a `Wake`: a turn of the game master (a scene's
- * actors sensed something a player did, a quest it wrote ended, something it placed was found, a
- * player with an open story came back), or of the turn that opened a window the player answered.
+ * actors sensed something a player did, a quest it wrote ended, something it placed was found), or of the turn that opened a window the player answered.
  * The turn desk (turns.ts) decides whether it starts a turn: a name answered here for that mode, its
  * agent on, the name's limits for the day.
  *
@@ -15,12 +14,12 @@
  * `wakesOf` is pure but for the lookups it is handed (which quests, props and questions are ours).
  */
 import { createHash } from "node:crypto";
-import { STORY_ID, type Store } from "../../packages/core/store.js";
+import type { Store } from "../../packages/core/store.js";
 import type { Wake } from "../../packages/core/turns.js";
 import type { AgentEvent } from "./bridge.js";
 import { REHEARSED } from "./storyrun.js";
 
-/** The mode whose work a scene, a quest, a find and a returning player are: the game master. An answer and a decision go back to the turn that asked. */
+/** The mode whose work a scene, a quest and a find are: the game master. An answer and a decision go back to the turn that asked. */
 export const WAKES_MODE = "gamemaster";
 /** The moments of a scene worth waking an agent for. Arrivals, departures and expiries are not. */
 export const WAKING_KINDS = new Set(["heard", "attacked", "half", "low", "defeated", "gift"]);
@@ -81,17 +80,8 @@ function moment(kind: string, who: string, actor: string, text: string | undefin
   }
 }
 
-function raw(ev: AgentEvent): Record<string, unknown> {
-  try {
-    const v: unknown = JSON.parse(ev.raw);
-    return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
-
 /**
- * The wakes in one read of the event file, in the order the events came: the quests, stories, finds
+ * The wakes in one read of the event file, in the order the events came: the quests, finds
  * and answers one each, then one for each player and scene with what its actors sensed.
  */
 export async function wakesOf(events: readonly AgentEvent[], look: WakeLookups): Promise<Wake[]> {
@@ -140,24 +130,6 @@ export async function wakesOf(events: readonly AgentEvent[], look: WakeLookups):
       });
       continue;
     }
-    if (ev.type === "story" && ev.kind === "returned" && ev.player) {
-      // written at this service's request (gm.ts, wakeFor): the player has an open story and is back, at most once in half an hour
-      const r = raw(ev);
-      const story = typeof r.story === "string" && STORY_ID.test(r.story) ? r.story : "";
-      if (!story) continue;
-      out.push({
-        kind: "story",
-        mode: WAKES_MODE,
-        player: ev.player.toLowerCase(),
-        source: `story:${hash(ev.raw)}`,
-        about: `story ${story}`,
-        text:
-          `(story ${oneLine(String(r.title ?? ""), 60)}) This is not a tell. ${ev.player} is back in the game and has an open story of yours: ${story}. ` +
-          `Read it (story action=read story=${story}) and look at where they are (situation). If their next step needs something staged that is no longer there, stage it now; if the story is waiting on them, do nothing. ` +
-          `${NOT_SHOWN} Speak to them through narrate or an actor.`,
-      });
-      continue;
-    }
     if (ev.type === "answer" && ev.id && ev.player && AGENT_QUESTION.test(ev.id)) {
       const q = await look.question(ev.id);
       const asked = q ? await look.turn(q.turn) : undefined;
@@ -195,7 +167,7 @@ export async function wakesOf(events: readonly AgentEvent[], look: WakeLookups):
 }
 
 /** The events of one read that the intake may wake an agent for: the rest is not looked at. */
-export const mayWake = (ev: AgentEvent) => ev.type === "scene" || ev.type === "chronicle" || ev.type === "prop" || ev.type === "story" || ev.type === "answer";
+export const mayWake = (ev: AgentEvent) => ev.type === "scene" || ev.type === "chronicle" || ev.type === "prop" || ev.type === "answer";
 
 /** The lookups over the service's store: the records gm.ts and verbs.ts keep under chronicle:, prop: and ask:. */
 export function storeLookups(store: () => Promise<Pick<Store, "kvGet" | "getTurn">>): WakeLookups {

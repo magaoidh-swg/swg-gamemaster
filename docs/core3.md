@@ -493,7 +493,7 @@ Two modes (`drivers/core3/roles.ts`), with the same machinery as every driver
 With `tellIntake` on, `chatUrl` and the chat key set, this service long-polls the game's agent
 inbox. Each staff tell or mail to the agent's name is kept on the Tells page and routed by the
 Agents page. A tell to a name bound to the staff mode becomes a turn of the
-runner: the Studio's runner (which signs in with `SWG_MCP_RUNNER_KEY`, or `SWG_MCP_TOKEN_AUTHOR` while none is set, as on every driver)
+runner: the Studio service's runner (which signs in with `SWG_MCP_RUNNER_KEY`, or `SWG_MCP_TOKEN_AUTHOR` while none is set, as on every driver)
 claims it, the model gets the staff mode's tools for the one who asked, and the answer goes
 back through the reply endpoint. The Turns page shows each turn. The game's own events (from
 `Server`) start turns only as the next section says.
@@ -524,9 +524,9 @@ source is the message's time and number), starts nothing.
 To switch it on, with nothing read twice (the inbox is one queue: nothing else may poll it):
 
 1. Make sure nothing else polls the game's agent inbox.
-2. Settings page: the job "Answering a player in game" has its model and key. The Studio runs
+2. Settings page: the job "Answering a player in game" has its model and key. The Studio service runs
    beside this service with the same `SWG_MCP_RUNNER_KEY` (its `STUDIO_RUNNER_KEY`) and `SWG_MCP_TOKEN_AUTHOR`.
-   It is the only job this driver has: the Studio asks this service (`GET /runner/jobs`), lists only
+   It is the only job this driver has: the Studio service asks this service (`GET /runner/jobs`), lists only
    that job on the Settings page with a sentence for the others, and connects no authoring agent
    (this driver has no author mode). Its log says so in one line at start.
 3. This service: `tellIntake` `on`, `chatUrl`, `SWG_MCP_CHAT_TOKEN`; restart it.

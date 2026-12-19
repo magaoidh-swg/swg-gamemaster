@@ -115,7 +115,7 @@ export const SWITCHES = [
     what: "A call in a player's turn that names another character: move them, heal them, give them something, tell them something.",
     values: [
       { value: "nobody", label: "Nobody", means: "An agent asked by a player acts on that player only: a call that names anyone else is refused.", refuses: "Requests that touch another player" },
-      { value: "team", label: "The team", means: "A member of the team may ask for something that touches another player; any other player is refused.", allows: "Requests that touch another player, from the team" },
+      { value: "team", label: "The team", means: "A member of the team may ask for something that touches another player. The Testing profile requires game admin status.", allows: "Requests that touch another player, from the team" },
       { value: "everyone", label: "Everyone", means: "Any player may ask for something that touches another player. A change requested for another player's protected character is held for approval.", allows: "Requests that touch another player, from every player" },
     ],
     whenRefused: "The agent is told which rule refused the call, and tells the player. Nothing waits for approval.",
@@ -129,7 +129,7 @@ export const SWITCHES = [
     what: "A call in a player's turn that changes the world for every player: an arc started, counted or ended, a world change, a headline, the login message.",
     values: [
       { value: "nobody", label: "Nobody", means: "No turn a player started changes the world. An arc still runs by its schedule, and a person still does it in the web application.", refuses: "Requests that touch everyone" },
-      { value: "team", label: "The team", means: "A member of the team may ask for a change to the world; any other player is refused.", allows: "Requests that touch everyone, from the team" },
+      { value: "team", label: "The team", means: "A member of the team may ask for a change to the world. The Testing profile requires game admin status.", allows: "Requests that touch everyone, from the team" },
       { value: "everyone", label: "Everyone", means: "Any player's turn may ask for it. What touches everyone still waits for a person as the approvals say.", allows: "Requests that touch everyone, from every player" },
     ],
     whenRefused: "The agent is told which rule refused the call, and tells the player. Nothing waits for approval.",
@@ -468,7 +468,12 @@ export function planRuleset(now: RulesetNow, change: RulesetChange, config: Rule
   const writes: Array<[string, string | undefined]> = [];
   if (now.ruleset !== "custom" || now.from !== "saved") writes.push([RULESET_KEY, "custom"]);
   for (const id of SWITCH_IDS) if (given[id] !== undefined) writes.push([switchKey(id), given[id]]);
-  return { writes, after, ruleset, loosens: loosened(now.switches, after), cleared: false };
+  const loosens = loosened(now.switches, after);
+  if (now.ruleset === "testing") {
+    // Custom can use a name's character list as team membership. Testing requires game admin status.
+    for (const id of ["forOthers", "forWorld"] as const) if (after[id] === "team") loosens.push(id);
+  }
+  return { writes, after, ruleset, loosens, cleared: false };
 }
 
 /** A switch's value in words: "The team". */

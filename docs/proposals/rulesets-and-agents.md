@@ -132,7 +132,7 @@ flowchart TB
 | Where it is decided | A new pure module `packages/core/ruleset.ts`: the switches, what Official and Relaxed set, and the sentence each refusal says. No I/O, unit tested like `route.ts` | One place says what a switch means; the places that hold a boundary ask it | A check in each driver: two copies of the same rule |
 | Where it is enforced | In the function that already holds each boundary (section 4.2): `routeTell` and `checkName`, `refusal`, `holdToBudget`, `policyRead`, the story runner | Principle 1: the service decides. Each switch then holds for an agent, a person and a program alike | A line in the agents' prompts: advice, not a rule |
 | Who may change it | A person on the Rules page. Loosening asks for the password again (`packages/web/again.ts`); no tool offers it to an agent | Changing it can open the server to every player's requests | An agent's tool: it would let a model loosen its own rules |
-| A model for each agent | Rows of the Studio's `studio.job` table under the key `agent:<role id>`, falling back to the job "Answering a player in game" | `job` is a text key (Studio migration 2), the keys are already there and encrypted, and the runner already reads it per turn | A column on the names: a model belongs to the agent, and the Studio, not the service, holds models and keys |
+| A model for each agent | Rows of the Studio service's `studio.job` table under the key `agent:<role id>`, falling back to the job "Answering a player in game" | `job` is a text key (Studio migration 2), the keys are already there and encrypted, and the runner already reads it per turn | A column on the names: a model belongs to the agent, and the Studio service, not the service, holds models and keys |
 | Events and attendance | Two tables of the store, and the existing `payout` table for the token | Payouts are held until login and unique per character already | A new payout path |
 | Rehearsal | A field of the story's run (`RunState`, kept as JSON in the store's key-value rows by `storyrun.ts`) | No migration; the run is already where every step's decision is made | A second runner |
 | The audit report | A read-only reader in the driver; no table | It reports what the game and the service already recorded | A copy of the game's logs in the store |
@@ -239,14 +239,14 @@ Under every ruleset a call that names another character than the asker is refuse
 |---|---|---|---|---|
 | Role id (tokens, log, approvals) | `support` | `gamemaster` (and `narrator`, section 5.2) | `staff` | `author` |
 | Who reaches it | Everyone, through its name | Everyone, through its name; the game's events | Nobody, the team or everyone: the ruleset (4.2) | Whoever uses the web application: the Writers' room chat, Write a story, an arc, a season |
-| What starts a turn | A tell; a person's decision on its plan; a `/report` opens a ticket (no turn) | A tell; a scene's actor hearing a player; its quest finished or a prop found; a player with an open story back; an answer in a window; a decision (as built, `wake` in `packages/core/desk.ts`) | A tell (both engines), a mail (Core3), a decision | A message in the Studio; a click on Write a story, an arc, a season |
+| What starts a turn | A tell; a person's decision on its plan; a `/report` opens a ticket (no turn) | A tell; a scene's actor hearing a player; its quest finished or a prop found; an answer in a window; a decision (as built, `wake` in `packages/core/desk.ts`) | A tell (both engines), a mail (Core3), a decision | A message in the Studio service; a click on Write a story, an arc, a season |
 | What it does alone | Reading; `tell`; under `autonomous`, a plan whose every call is on its list (as built, `SUPPORT_ALONE`) | Quests with a reward inside the table and the budgets, scenes, narration, waypoints; under `autonomous`, `world place` inside a running phase | Anything on the asker inside the caps and budgets, as the ruleset allows | Drafts |
 | What waits for a person | Every change, as a plan approved as a whole | A protected character, a reward over the table or a budget, an arc's start or cancel, a world change, a headline, the login message | A gift over the table, a cap or a budget; anything for a protected character | Everything: a draft reaches the game only once a person approves it |
 | Its tools (as built, SWG Source) | 20, unchanged | 26, unchanged; with "words only", the narrator's 15 | 22, unchanged; plus the rehearsal's actions where rehearsals are on (#334) | 14, unchanged; `canon` offered as `lore` (#331) |
-| Its model | Its own, else the job "Answering a player in game" | Its own, else the same job. Its card also shows "A character answering a player", the voice job, since an owner thinks of those characters as its voices | Its own, else the same job | The Studio's jobs: Writers' room chat, Writing a story, Writing an arc |
-| Its prompt | Its name's prompt (slot `name:<name>`), versions on its card | The same | The same | The Studio's job prompts (`job:chat`, `job:story`, `job:arc`) |
+| Its model | Its own, else the job "Answering a player in game" | Its own, else the same job. Its card also shows "A character answering a player", the voice job, since an owner thinks of those characters as its voices | Its own, else the same job | The Studio service's jobs: Writers' room chat, Writing a story, Writing an arc |
+| Its prompt | Its name's prompt (slot `name:<name>`), versions on its card | The same | The same | The Studio service's job prompts (`job:chat`, `job:story`, `job:arc`) |
 | Its lessons | Scope `name:<name>` and its tools' scopes | The same | The same | Scopes `job:chat`, `job:story`, `job:arc`, `all` |
-| Its memory | Kept conversations by name and player (`session_blob`), notes about players (`player_note`), tickets | The same, and stories, their notes and arcs | Kept conversations, notes | The Studio's conversations (`studio.conversation`) |
+| Its memory | Kept conversations by name and player (`session_blob`), notes about players (`player_note`), tickets | The same, and stories, their notes and arcs | Kept conversations, notes | The Studio service's conversations (`studio.conversation`) |
 | SWG Source | Yes | Yes | Yes | Yes |
 | Core3, now | No (the game's chat server takes tells from staff only) | No | **Yes**, the only agent: typed tools, Lua written by the service | No (Core3 has no canon tools) |
 | Core3, waits for | Tells from players (#264, then a Support role) | Quests a model can write, actors that hear ([gap-analysis-core3.md](gap-analysis-core3.md)) | Nothing | The canon on Core3 |
@@ -545,7 +545,7 @@ keeps only the words a page uses.
 
 | Says Lore | Keeps "canon" |
 |---|---|
-| The page and its address (`/lore`, with `/canon` opening it), its group text, the Studio's words, `words.ts`, the guides, the prompts, the scenarios, the documents | The store's kind names, tables and columns (`content`, kind values) |
+| The page and its address (`/lore`, with `/canon` opening it), its group text, the Studio service's words, `words.ts`, the guides, the prompts, the scenarios, the documents | The store's kind names, tables and columns (`content`, kind values) |
 | The tool `lore`, offered to every role that holds `canon` today | The tool `canon`, which keeps answering for one release and is named in the upgrade notes |
 | What agents are told: "approved lore" | The code's identifiers where renaming would touch the store |
 
@@ -595,7 +595,7 @@ Each runs on both backends (SQLite and PostgreSQL), once, under the migrations' 
 | Name bound to | Upgrade | Why |
 |---|---|---|
 | `narrator` | Bound to the Game Master, *words only* | The same tools as before (5.2): nothing it could do changes, and its players keep writing to it |
-| `author` (a Writer in game) | Switched off and kept | The Writer is not reachable from the game (#327). Kept so its notes, prompt versions and conversations stay readable. Its prompt versions are not moved to the Studio's jobs: they were written for a turn in game |
+| `author` (a Writer in game) | Switched off and kept | The Writer is not reachable from the game (#327). Kept so its notes, prompt versions and conversations stay readable. Its prompt versions are not moved to the Studio service's jobs: they were written for a turn in game |
 | `staff` under a ruleset that allows nobody | Never by the upgrade, which keeps Custom as before. When a person later chooses Official, the name stays and is refused by the ruleset (reason `ruleset`), and its card says so | A name a person bound is not deleted by a rule |
 | `staff` named "GM" | Not moved by the upgrade (#324) | Section 13, question 1 |
 
@@ -621,7 +621,7 @@ At the top of the release's changelog entry, because a default changes what a ru
 1. Nothing changes by upgrading: the server's ruleset is **Custom**, each switch as it behaved. The
    Rules page shows each; Official and Relaxed are a choice there.
 2. A name bound to the narrator is the Game Master's, *words only*: the same tools.
-3. A name bound to the Writer in game is switched off; the Writer is in the Studio.
+3. A name bound to the Writer in game is switched off; the Writer is in the Studio service.
 4. The Agents, Modes and Names pages are the Agents page; their addresses open it. QA and the
    developer are keys on Connect a coding agent; their keys keep working.
 5. The name "GM" is not moved. To give the Sandbox a name of its own: on the Agents page, bind the new
@@ -824,7 +824,7 @@ flowchart LR
 - The story run kept as JSON in the store's key-value rows, a story started only once approved,
   and a scene character's voice built with `world: ""` (`drivers/swg-source/storyrun.ts`); a placed
   character's world with the planet's news (`drivers/swg-source/voice.ts`).
-- The Studio's jobs, `studio.job` keyed by text, the model chosen per job, `cache = None` for the
+- The Studio service's jobs, `studio.job` keyed by text, the model chosen per job, `cache = None` for the
   voice (`apps/studio/src/studio/models.py`, `db.py`), the runner's `_choice` taking no argument
   (`runner.py`).
 - The `payout` table's unique key and `static_item` among the payout kinds (`packages/core/store.ts`,

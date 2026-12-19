@@ -1,7 +1,7 @@
 import type { ArcOutcome, ArcPhase, ArcReward } from "./arc-fields";
 import type { Reach } from "./access";
 import type { Runs, Waits } from "./approvals";
-// The game master service's data API (/api) and the studio service's API (/studio), typed.
+// The game master service's data API (/api) and the Studio service's API (/studio), typed.
 import type { CatalogKind, CatalogRow, CatalogState } from "@/lib/catalog";
 import type { RulesView } from "@/lib/rules";
 import type { AgentToolsView, ToolsChange } from "@/lib/agent-tools";
@@ -298,7 +298,7 @@ export interface UseLine {
   unpriced_calls: number;
 }
 
-/** The runs of one model at one effort (#505). `effort` is as the Studio stored it: "default" is the provider's own. */
+/** The runs of one model at one effort (#505). `effort` is as the Studio service stored it: "default" is the provider's own. */
 export type ModelUseLine = UseLine & { provider?: string; model?: string; effort?: string };
 
 /** A job whose newest runs all failed. */
@@ -455,7 +455,7 @@ export interface LeaseView {
   unreadable?: string;
   /** Each process as the game last answered about its lease (`at`), with the seconds left it said then: never counted down. */
   processes: Array<{ pid: string; ospid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered" | "lost" | "handback"; at: string; left?: number; why?: string }>;
-  /** What the last switch-off gave back that the lease does not (the weather, the war score, the login message), and what it could not. */
+  /** What the last switch-off gave back that the lease does not (the weather and the login message), and what it could not. */
   giveBack?: { at: string; done: string[]; notDone: string[] };
 }
 
@@ -916,7 +916,7 @@ export interface NamePromptView extends PromptSlotView {
   runs: Array<{ at: string; prompt: string; ok: boolean; turn: number }>;
 }
 
-/** A job's built-in prompt as the Studio has it, and what its newest runs used. */
+/** A job's built-in prompt as the Studio service has it, and what its newest runs used. */
 export interface BuiltInPrompt {
   slot: string;
   job: "chat" | "story" | "arc";
@@ -1414,7 +1414,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 401) throw new SignedOut("signed out");
   const body: unknown = await response.json().catch(() => ({}));
   if (!response.ok) {
-    // The Studio answers with its refusal under `detail`: a sentence, or the same object the data API sends.
+    // The Studio service answers with its refusal under `detail`: a sentence, or the same object the data API sends.
     const detail = typeof body === "object" && body !== null && "detail" in body ? (body as { detail: unknown }).detail : undefined;
     const said = typeof detail === "object" && detail !== null ? detail : body;
     const message = typeof said === "object" && said !== null && "error" in said ? String((said as { error: unknown }).error) : detail !== undefined ? String(detail) : `request failed (${response.status})`;
@@ -1626,7 +1626,7 @@ export interface JobSetting {
   warning?: string | null;
   /** What this product recommends for the job with a key that is set, or null when none is set. */
   recommended?: { provider: ProviderId; model: string; effort: Effort } | null;
-  /** The model has a price in the Studio's list: a name's cents limit needs one (#288). */
+  /** The model has a price in the Studio service's list: a name's cents limit needs one (#288). */
   priced?: boolean;
 }
 
@@ -1636,7 +1636,7 @@ export interface StudioSettings {
   elsewhere: Array<[string, string]>;
   /** What the person who runs the stack should change in its configuration, each a sentence (the runner key, #283). */
   warnings?: string[];
-  /** Which of the Studio's jobs this stack has, when it lacks some (#297): one sentence, or empty. */
+  /** Which of the Studio service's jobs this stack has, when it lacks some (#297): one sentence, or empty. */
   jobs_note?: string;
   /** The model of each agent answered in game (#328): its own, or the answer job's. Absent from an older Studio. */
   agents?: AgentModel[];
@@ -1644,7 +1644,7 @@ export interface StudioSettings {
 
 const send = <T>(method: string, path: string, body?: unknown) => request<T>(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 
-/** The Studio's exam of the model that speaks for characters: eight questions, each reply graded by rule. */
+/** The Studio service's exam of the model that speaks for characters: eight questions, each reply graded by rule. */
 export interface VoiceExam {
   ok: boolean;
   passed: number;

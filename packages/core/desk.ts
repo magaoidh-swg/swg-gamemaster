@@ -380,7 +380,8 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const limits = name?.limits ?? limitsOf(undefined);
       // The player's conversation with the name (issue #217): the runner keeps it as a Strands session, whose rows are here.
       // A player back after the name's hours away has the earlier turns summarised first, and is greeted again.
-      const kept = (await store.sessions({ player: characterKey(t.player), name: characterKey(t.name) }).catch(() => [])).find((r) => r.agent === t.mode);
+      const session = sessionIdOf(t.name, t.player, await store.sessionRulesRevision());
+      const kept = (await store.sessions({ player: characterKey(t.player), name: characterKey(t.name) }).catch(() => [])).find((r) => r.session === session && r.agent === t.mode);
       const returning = kept !== undefined && limits.idleHours > 0 && at - Date.parse(kept.updated) > limits.idleHours * 3_600_000;
       // A conversation that starts opens with the name's greeting, which also tells the player it was heard.
       const fresh = kept === undefined || returning;
@@ -436,7 +437,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         agentMode: agentModeOf(all, t),
         player: t.player,
         text: t.text,
-        session: { id: sessionIdOf(t.name, t.player), agent: t.mode, keepTurns: limits.keepTurns, summariseAfter: limits.summariseAfter, returning },
+        session: { id: session, agent: t.mode, keepTurns: limits.keepTurns, summariseAfter: limits.summariseAfter, returning },
         system: `${parts.fixed}\n\n${parts.turn}`,
         parts,
         clock: clockOf((view?.tools ?? []).map((tool) => tool.name)),
@@ -629,12 +630,12 @@ async function sessionBlob(req: IncomingMessage, res: ServerResponse, store: Sto
   const prefix = q.get("prefix");
   if (prefix !== null) {
     if (req.method !== "GET") return reply(res, 405, { error: "a prefix is listed with GET" });
-    if (!sessionOfPrefix(prefix)) return reply(res, 400, { error: "prefix: session/<name>.<player>/ and below" });
+    if (!sessionOfPrefix(prefix)) return reply(res, 400, { error: "prefix: session/<conversation id>/ and below" });
     return reply(res, 200, { keys: await store.sessionKeys(prefix) });
   }
   const key = q.get("key") ?? "";
   const session = sessionOfKey(key);
-  if (!session) return reply(res, 400, { error: "key: under session/<name>.<player>/, in plain path segments" });
+  if (!session) return reply(res, 400, { error: "key: under session/<conversation id>/, in plain path segments" });
   if (req.method === "GET") {
     const data = await store.getSessionBlob(key);
     if (data === undefined) return reply(res, 404, { error: "no such key" });

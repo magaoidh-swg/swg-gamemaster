@@ -4,7 +4,7 @@ import { effortWord } from "./composer-choice";
 
 /**
  * The lines of "By model" as the page draws them (#505): a row for each model and effort that was used, with the
- * effort beside the model as the Studio's composer writes it ("anthropic claude-sonnet-5-5 · High"). The provider's
+ * effort beside the model as the Studio service's composer writes it ("anthropic claude-sonnet-5-5 · High"). The provider's
  * own effort reads as "Default". A line from a Studio that names no effort keeps its label.
  */
 export function byModelAndEffort<L extends { label: string }>(lines: ReadonlyArray<L & { provider?: string; model?: string; effort?: string }>): Array<Omit<L, "provider" | "model" | "effort">> {

@@ -242,7 +242,7 @@ export function fillAnswer(form: PlainForm, filled: Filled): string {
   return parts.filter(Boolean).join("\n");
 }
 
-/** The fields of the form as the Studio is told them (`form.fields`): each value as text. */
+/** The fields of the form as the Studio service is told them (`form.fields`): each value as text. */
 export const shownFields = (form: PlainForm, values: Readonly<Record<string, string>>): Record<string, string> => Object.fromEntries(form.fields.map((f) => [f.name, f.readAs ?? values[f.name] ?? ""]));
 
 // What the Writer did in a form, as the page holds it (components/page-form.tsx keeps it in React state; the rules are

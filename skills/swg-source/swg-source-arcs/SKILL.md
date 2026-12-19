@@ -174,7 +174,7 @@ when the phase ends. You do not place them yourself and you do not spawn their l
 - **A group that can be fought** comes back after its respawn time for as long as the phase runs.
   Players cannot clear it for good: say so in the phase text, and end the phase by a count if
   clearing it is the point.
-- **A war score push** is given back when the phase ends. Guards take the side of the score when
+- **A war score push** stays with the game when the phase or the lease ends. The game has no undo for points. A counter-grant adds new points. Guards take the side of the score when
   they next spawn; some towns' patrols are replaced when a region crosses from one side to the
   other, and not from an exact tie. Do not promise players a visible change from it.
 - Up to eight changes a phase. `world action=list arc=<id>` shows what the game took and what

@@ -1,0 +1,13 @@
+{
+  "format": "swg-agent-skills-lock/1",
+  "source": "https://github.com/magaoidh-swg/swg-agent-skills.git",
+  "release": "v0.1.0",
+  "commit": "4bddb5d73f64ad9ffbd519e3ff4ef195e9908bb8",
+  "inventory_sha256": "4653289db9a68732745356bc3e61657e9f9d95d01391bf619b1ffdae989ad73b",
+  "plugins": [
+    "swg-source",
+    "swg-client",
+    "swg-handoff",
+    "core3"
+  ]
+}

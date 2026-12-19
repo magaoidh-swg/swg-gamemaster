@@ -41,7 +41,7 @@ export interface Kept {
   conversation?: string;
 }
 
-/** A conversation's id as the Studio makes one. It is put into an address, so nothing else is taken from storage. */
+/** A conversation's id as the Studio service makes one. It is put into an address, so nothing else is taken from storage. */
 const CONVERSATION_ID = /^[0-9a-f]{32}$/;
 
 /** What was kept, read from the browser's storage. Anything that cannot be read is a closed panel with no conversation. */
@@ -83,7 +83,7 @@ export interface OwnJob {
 export interface TurnBody<Shown> {
   conversation: string;
   job: ChatChoice["job"] | OwnJob["job"];
-  /** The model chosen in the composer. Without it the Studio uses the job's model from Settings. */
+  /** The model chosen in the composer. Without it the Studio service uses the job's model from Settings. */
   choice?: ChatChoice;
   form?: Shown;
   /** The page the request comes from: its route, and what it shows now as data (lib/page-context.ts). */
@@ -91,7 +91,7 @@ export interface TurnBody<Shown> {
 }
 
 /**
- * What a request to the Studio carries beside its messages. On a page with a form the turn runs as the form's job
+ * What a request to the Studio service carries beside its messages. On a page with a form the turn runs as the form's job
  * and names the form; a suggestion runs as its own job on the model Settings has for it, whatever the conversation
  * chose; a choice with no model yet is not sent.
  */

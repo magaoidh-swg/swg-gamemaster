@@ -162,7 +162,7 @@ function BridgeInGame() {
     <div className="flex flex-col gap-3 rounded-md border p-3">
       <p className="font-medium">The game master in the game</p>
       <p className="text-muted-foreground">
-        The game observes players (logins, reports, quests, scenes) and keeps what the game master places only while this service holds its lease on each game server: it is renewed every 5 minutes for 15. Switched off, the lease is given up on every game server: at once nothing is observed, and within 30 seconds nothing the game master placed stands; the weather, the war score and the login message the game master set are given back, and set again when it is switched on. The stop switch on the Home page switches it off too.
+        The game observes players (logins, reports, quests, scenes) and keeps what the game master places only while this service holds its lease on each game server: it is renewed every 5 minutes for 15. Switched off, the lease is given up on every game server: at once nothing is observed, and within 30 seconds the game clears what the game master placed. On an explicit switch-off or a graceful stop, the service restores the weather where it knows the earlier setting and clears its login message. These can be set again when switched on. War points stay in the game&apos;s score even after the lease ends or the service stops. The engine has no undo for points, and a grant to the other side would add new points. The stop switch on Home switches the game master off too.
       </p>
       {words ? (
         <div className={LEASE_TONE[words.level]}>
@@ -182,7 +182,7 @@ function BridgeInGame() {
         <div>
           <p>What the last switch-off gave back that the lease does not ({view.giveBack.at.slice(0, 16).replace("T", " ")}):</p>
           <ul className="mt-1 list-disc pl-5 text-muted-foreground">
-            {view.giveBack.done.length ? view.giveBack.done.map((l) => <li key={l}>{l}</li>) : <li>nothing to give back: this service had set no weather, war score or login message</li>}
+            {view.giveBack.done.length ? view.giveBack.done.map((l) => <li key={l}>{l}</li>) : <li>nothing to give back: this service had set no weather or login message</li>}
           </ul>
           {view.giveBack.notDone.length ? (
             <>

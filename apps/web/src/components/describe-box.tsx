@@ -49,13 +49,13 @@ export interface DescribeBoxProps {
   placeholder: string;
   /** What the person does with the form after: "save it yourself", "publish it yourself". */
   after: string;
-  /** The Writer can be asked from the form (the box is there and the Studio answers), or no longer. */
+  /** The Writer can be asked from the form (the box is there and the Studio service answers), or no longer. */
   onWriter?: (writer: Writer | undefined) => void;
   /** The Writer started or stopped working. */
   onBusy?: (busy: boolean) => void;
 }
 
-/** The box, on a server that has the Studio and where it answers. Otherwise nothing, and the form works without it. */
+/** The box, on a server that has the Studio service and where it answers. Otherwise nothing, and the form works without it. */
 export function DescribeBox(props: DescribeBoxProps) {
   const { has, info } = useWriter();
   return has && info?.ready ? <Box {...props} /> : null;

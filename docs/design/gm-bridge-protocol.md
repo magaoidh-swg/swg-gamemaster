@@ -108,7 +108,7 @@ voice chat details are never written. The service opens a ticket for it
 | `narrate` | `player`, `how` (`message`, `box`, `comm`, `mail`, and from bridge 9 `timer`), `text`, and `title`, `portrait`, `seconds`, `from`, `elapsed`; see [the countdown bar](#the-countdown-bar-narrate-howtimer-and-timer_close-bridge-9) | event |
 | `timer_close` | Bridge 9. `player`, optional `page`; see [the countdown bar](#the-countdown-bar-narrate-howtimer-and-timer_close-bridge-9) | event |
 | `world` | `action` (`place`, `check`, `remove`, `gcw`, from bridge 9 `gcw_status`, and from bridge 10 `read`); see below. No player | reply: `objects=` (for `kind=npc` from bridge 10 with `loot= xp=` and `stock=`), `alive=`, `removed=`, `region= imperial=`, for `gcw_status` `region= imperial= points=` / `scene= regions=` (from bridge 10 with ` pending=` while a grant waits), or for `read` `scene= read=` |
-| `wake` | `player`, `story` (a story id: 3 to 60 of `a-z`, `0-9` and `-`), `title` | `OK <id> written`; writes a `story` event with `kind` `returned` |
+| `wake` | `player`, `story` (a story id: 3 to 60 of `a-z`, `0-9` and `-`), `title` | `OK <id> written`. Bridge verb only. The service no longer sends it or consumes `story returned` as a turn trigger |
 | `news` | `action` (`set`, `clear`, and from bridge 9 `get`), `scene`, and for `set` `title` (up to 60 characters), `text` (1 to 1000 characters), from bridge 9 `ttl` (60 to 86400 s, required) and `stamp`; see below. No player | reply: `set scene=<scene> chars=<n> ttl=<s>`, `cleared scene=<scene>`, or `set=0 scene=` / `set=1 scene= chars= left= stamp=` |
 | `hello` | Bridge 1. Nothing but `id`; see below | reply: `protocol= bridge= verbs= eval= scene=`, bridge 7 to 9 `detached=`, from bridge 8 `builder= builderCredits=`, from bridge 10 `scripted=refuse` (in place of `detached=`) and `lease= leaseLeft= interestCap= reserved= chroniclePerform= lootGrant= payout=loot:none,xp:stock handbackClean= handbackMode= askEnds=1 gcwPending=1 leaseOpens=1` |
 | `ask` | Bridge 1. `player`, `ask` (the question's id), `kind` (`yesno`, `list`, `text`, and from bridge 8 `ok`), `text`, `title`, `choices`, and from bridge 10 `seconds` and `action=close`; see below | event; the answer is a later `answer` event |
@@ -702,10 +702,9 @@ queues it by that same category in `PlanetObject::adjustGcwImperialScore` or its
 A non-authoritative process forwards its batch on a 10-second timer, and the authoritative process
 writes the score objvars on a 60-second timer. Until then, `gcw_status` reads the previous totals
 and can answer `region=<category> imperial=unknown points=0` when there was no score yet. There is
-no undo in the game. The caller adds the same points for the other side: the service does so when
-an arc's phase ends and at a switch-off, and `world action=remove` refuses a war-points change
-before any approval (points the game counted are not taken back; a push the other way is a new
-change, #596).
+no undo in the game. `world action=remove` refuses a war-points change before approval. The
+points remain through a phase ending, lease expiry or service shutdown. A grant to the other side
+adds new points.
 
 #### `gcw_status` (who holds a war region; bridge 9, not in a game yet; issue #499)
 
@@ -809,8 +808,7 @@ a NewsNet terminal there shows it; without one the terminal shows the game's own
   The caller sends the edition again before `ttl` runs out (the service sends `ttl=900` and resends
   every five minutes: three resends within it). The time is the game server's own clock: the caller's
   clock never meets it.
-- `stamp` marks the newest headline of the edition (#395); the same text sent again keeps the same
-  stamp. Each terminal keeps the last stamp it showed in its own script variable (`gm_news.shown`).
+- `stamp` marks the newest headline of the edition (#395); any newly published headline that becomes the newest in an edition changes its stamp. A resend of the same edition keeps the stamp, even when its text happens to match a new edition. Each terminal keeps the last stamp it showed in its own script variable (`gm_news.shown`).
   A `set` without `stamp` removes it.
 - **The call-out (bridge 10, issue #395).** Each NewsNet terminal makes a trigger volume of its own
   (`gmNewsNear`, 20 m, made in `OnInitialize` and `OnAttach` of `gm.gm_news`). A player who comes
@@ -1724,7 +1722,7 @@ its next login while the mode is on.
 | What `world`, `lair`, `scene`, `prop` and `spawn` placed, and their map places | No (not saved) | By itself: [the lease](#lease-the-services-lease-on-a-game-server-bridge-10) |
 | The news edition | No | By itself, at its `ttl` |
 | The weather | No; a restart clears it | `weather set` back to `was` |
-| War score (`world gcw`) | Yes, on the Tatooine planet object | No undo in the game: the same points for the other side |
+| War score (`world gcw`) | Yes, on the Tatooine planet object | The game keeps the points. A counter-grant is a new change |
 | A waypoint of `waypoint add` | Yes, with the character; it carries nothing of the bridge's, so `clean` cannot tell it from the player's | `waypoint remove` with the ids `add` answered, from the service's journal |
 | Grants (the objects of a loot roll among them), skills, experience, badges, collections, faction, quests (a perform task's `what` among them) | Yes: they are the game's own and carry no mark | The service's journal of what it granted |
 
@@ -1736,9 +1734,10 @@ its next login while the mode is on.
    service's rhythm). The exceptions are those of [the bound](#lease-the-services-lease-on-a-game-server-bridge-10).
 2. The news edition ends at its `ttl`. At an explicit off the service gives back what the lease
    does not take: each weather it set is set back to the `was` the game answered (one whose `was`
-   it does not know is left, and said), each war score it moved gets the same points for the other
-   side, and the login message it set is cleared (`motd action=clear`). It says what it could not
-   give back, in the answer and on the Setup page, and sets them again only when it is switched on.
+   it does not know is left, and said), and the login message it set is cleared (`motd action=clear`).
+   The answer and Setup show what it gave back. These two can be set again when switched on.
+   War points remain in the game's score on off, lease expiry or service stop. The engine can add
+   points and has no undo for them.
 3. For each character the service touched: `act action=vulnerable`, `chronicle action=abandon` for
    an open chronicle, `waypoint action=remove` from its journal. Then `handback action=clean`
    without a player on every game server (each pid of `game enumerate`), which ends the lease there
@@ -1818,7 +1817,7 @@ The game's side is above. The service built for bridge 10 (`drivers/swg-source`)
   the game answered.
 - **Handback mode is the game master switched off first.** Before any game server is put in
   handback mode the service does what the Setup page's switch does: the latch, the setting, `lease
-  action=off` to every game server, and the weather, war score and login message it set given back.
+  action=off` to every game server, and the weather and login message it set given back. War points stay in the game's score.
   It never sends a `renew` to a game server it knows is in handback mode (one whose `clean` answered
   `mode=1`, or that refused a renewal with the handback refusal); the Setup page shows each such
   game server as in handback mode with no lease. `resume` only ends the mode: nothing is leased or

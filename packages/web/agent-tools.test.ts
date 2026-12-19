@@ -198,8 +198,8 @@ describe("an agent's tools in the data API", () => {
   });
 
   it("on an open deployment, a profile that would give tools back is refused; the configuration's is taken back with no password", async () => {
-    const { tools, post, off, get } = await start({ ruleset: "testing" });
-    // Custom with every switch as Testing has it loosens nothing: an open deployment saves it
+    const { tools, post, off, get } = await start({ ruleset: "personal" });
+    // An open deployment can carry Personal's switch values over to Custom.
     expect((await post("/api/ruleset", { ruleset: "custom" })).status).toBe(200);
     expect((await tools("support", { off: ["grant"] })).status).toBe(200);
     const r = await post("/api/ruleset", { ruleset: "official" });
@@ -208,7 +208,7 @@ describe("an agent's tools in the data API", () => {
     expect(await off("support")).toEqual(["grant"]);
     // "Use the configuration" is what the person who runs the application set: never asked, as for the switches
     expect((await post("/api/ruleset", { ruleset: null })).status).toBe(200);
-    expect(await get()).toMatchObject({ held: false, profile: "Testing", kept: 1 });
+    expect(await get()).toMatchObject({ held: false, profile: "Personal", kept: 1 });
     expect(await off("support")).toEqual([]);
   });
 });

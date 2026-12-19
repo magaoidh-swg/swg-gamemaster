@@ -54,6 +54,8 @@ export function parseEffectTable(text: string): GameEffect[] {
     const cells = row.split("\t");
     const name = (cells[nameAt] ?? "").trim();
     const file = (cells[fileAt] ?? "").trim();
+    // The client has its particle file, but the bridge 10 dev trial showed no visible effect.
+    if (name === "st_ie_lava_fire") continue;
     if ((cells[typeAt] ?? "").trim() === "immediate_effect" && EFFECT_NAME.test(name) && EFFECT_FILE.test(file)) out.push({ name, file });
   }
   return out;

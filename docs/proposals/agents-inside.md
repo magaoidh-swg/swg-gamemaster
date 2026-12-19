@@ -21,8 +21,7 @@ How it works in detail: [a tell's way in](../design/game-master.md#a-tells-way-i
 ## 1. The decision in short
 
 1. **Every agent runs inside.** A player's tell to a name, a line heard in a scene, a finished
-   quest, a returning player, a person's decision: each becomes a turn of the runner in the Studio
-   service, which runs a plain Strands `Agent` with the name's mode's tools. The Studio's authoring
+   quest or a person's decision can each start a turn of the runner in the Studio service, which runs a plain Strands `Agent` with the name's mode's tools. The Studio service's authoring
    agent and its review job run there too.
 2. **The service decides who is asking.** A turn connects with a token made for that turn, which
    names the mode and the player who asked. That is what makes "acts on the asker only", budgets
@@ -65,7 +64,7 @@ approvals and the activity log apply to every caller without a second implementa
 | Who connects | With what | For |
 |---|---|---|
 | A turn of the runner | A token made for that turn: its name's mode, the player who asked, a few minutes | Answering a tell or an event of the game |
-| The Studio's authoring agent | The author token (`SWG_MCP_TOKEN_AUTHOR`) | The Writers' room chat and the drafts |
+| The Studio service's authoring agent | The author token (`SWG_MCP_TOKEN_AUTHOR`) | The Writers' room chat and the drafts |
 | The review job | A token for that run | Reading feedback, drafting lessons |
 | The owner's coding agent, a test runner, another program | A developer or QA key (the Agents page or the configuration), or another mode's key of the configuration | Tools for work a person does: building, testing, looking something up. No player's tell reaches it |
 
@@ -158,11 +157,11 @@ flowchart TB
 | Intake | Game master service | Follows the inbox file as it follows the event file: by place, with the place saved in the store, so a restart loses nothing | Built |
 | Routing | Game master service | For each tell: which name, is that name switched on, may this sender use it (asked of the game), which lane. Writes a turn or a refusal | Built (`route.ts`) |
 | Turn's token | Game master service, `/mcp` | Makes a token when a turn is claimed: the mode, the asker, the turn, an expiry. Checks it like an agent's token, and carries the asker beside every call | Built, beside agents' tokens ([how a token is checked](../design/game-master.md#who-an-agent-is-one-for-each-mode-with-a-switch)) |
-| Runner | Studio service | Claims a turn, builds a plain Strands `Agent` with the session, the name's prompt and the MCP tools the token opens, runs it inside its limits, records what it used | Built. The model choice, the keys, the usage records and the MCP client are the Studio's |
+| Runner | Studio service | Claims a turn, builds a plain Strands `Agent` with the session, the name's prompt and the MCP tools the token opens, runs it inside its limits, records what it used | Built. The model choice, the keys, the usage records and the MCP client are the Studio service's |
 | Replies | Game master service | Sends the turn's answer as tells from the name that was told, split at 512 characters; sends the working notices | Built (`packages/core/notices.ts`) |
 | Pages | Web application | Names (Setup): a name, its mode, who may use it, its limits, on or off. Turns (Records): every turn with who asked, how long, what it used, how it ended, and Stop | Built |
 
-The runner does not get a token for a mode from the configuration. The Studio keeps the author
+The runner does not get a token for a mode from the configuration. The Studio service keeps the author
 mode's token for the authoring agent, as now, and asks the game master service for each turn's
 token with the secret the two services already share.
 
@@ -274,7 +273,7 @@ starting values are proposals.
 |---|---|---|
 | Time for one turn | 180 seconds (300 for the game master) | The turn is cancelled, the player is told it took too long, the turn ends as `timed_out` |
 | Tool calls in one turn | 25 (40 for the game master) | The same, as `too_many_calls` |
-| The same call refused three times for the same reason | 3 | The turn ends as `refused`. The Studio's authoring agent already stops this way |
+| The same call refused three times for the same reason | 3 | The turn ends as `refused`. The Studio service's authoring agent already stops this way |
 | Tokens in one turn | 200,000 in and out | Checked after each model request; the turn ends as `too_costly` |
 | Turns by one player with one name in a day | 40 | The tell is not queued. The player is told once to come back tomorrow, or to ask a person |
 | Tokens by one name in a day | A number the owner sets, none at first | The name answers "not available today" until midnight UTC, and the Now page warns |
@@ -338,7 +337,7 @@ may do: a prompt is advice, and the limits stay in `roles.ts` (principle 1).
 | A name's prompt | Text on the Prompts page, with versions, as a canon entry has. It starts as the mode's prompt from `roles.ts`. "Back to the built-in one" is a button. A program connected over MCP gets the built-in prompt from the MCP prompt `system_prompt` |
 | Feedback | On a closed ticket, a finished story and any turn: good or not good, and a sentence. A row linked to what it is about. The Turns page can list the turns people marked as not good |
 | A lesson | One short line a person approves for a name: "Do not offer a warp to a player in combat." At most twenty for a name. They are given to the model after the prompt under WHAT THIS SERVER HAS LEARNED |
-| From feedback to a lesson | A person writes the lesson, or asks the Studio's authoring agent to read the feedback on a name and draft lessons or an edit to the prompt. A draft is not used until a person approves it, as with the canon |
+| From feedback to a lesson | A person writes the lesson, or asks the Studio service's authoring agent to read the feedback on a name and draft lessons or an edit to the prompt. A draft is not used until a person approves it, as with the canon |
 | From feedback to an issue | The same job can draft the text of a GitHub issue for a person to file. The application files nothing by itself |
 
 How well a prompt works is not measured by this. The scenarios of issue #140 are the measure,
@@ -582,11 +581,11 @@ Each is useful alone, and none needs the one after it.
 | 2 | **The getting-started document is tried by someone else** (issue #175). One person who is not the owner follows [getting-started.md](../getting-started.md) on a fresh machine, and every rough step found is fixed or filed | It is the only way to learn what a stranger trips over |
 | 3 | **The service reads the tells** (issue #176). **Built.** Intake of the inbox file into the store, with the place saved; tells on a page of their own, Tells | People see what players write to the agent |
 | 4 | **Names and routing** (issue #176). **Built.** The names table, the access rules in the service, a Names page; a refused sender is told why at most once in ten minutes, and the answer about a sender is kept three minutes. God mode as a second lock is not built | The access rules can be tried in game with a test character |
-| 5 | **The runner, for Support** (issue #177). **Built**: turns in lanes, a turn's token that dies with the turn, the limits, working notices, Stop, the Turns page, Support acting on the sender only, the runner in the Studio with the job "Answering a player in game" | A server can answer players' problems |
+| 5 | **The runner, for Support** (issue #177). **Built**: turns in lanes, a turn's token that dies with the turn, the limits, working notices, Stop, the Turns page, Support acting on the sender only, the runner in the Studio service with the job "Answering a player in game" | A server can answer players' problems |
 | 6 | **Prompts on the Names page, feedback and lessons** (issue #144) | An owner can change how Support speaks without a release, and say what went wrong |
 | 7 | **Several names in the chat server** (issue #178), a reserved name for each; the `staff` mode with "acts on the asker"; the names Writer and GM; `inspect` answers the admin level. The service's side is **built**: the `staff` mode (policy `risky`, never `none`), Writer and GM answered here, a lowest admin level for a team's name, the setting `chatNames`. The game's side is issue #200 | The team gets its two names. Needs a build of the game |
 | 8 | **`/report` opens a ticket**, with the chat the game attached | Abuse reports have evidence and a record. Needs a build of the game's scripts |
-| 9 | **Events start turns**: scenes, quests, a returning player, a decided approval. The game master and the narrator run inside (issue #211). **Built**, and seen on a live NGE server: [turns the game starts](../design/game-master.md#turns-the-game-starts) | No agent host is needed for any use |
+| 9 | **Events start turns**: scenes, completed quests, finds and a decided approval. The game master and the narrator run inside (issue #211). **Built**, and seen on a live NGE server: [turns the game starts](../design/game-master.md#turns-the-game-starts) | No agent host is needed for any use |
 | 9a | **One shape** (issue #229): every name answered here, both plugins removed | One thing to install, one place that answers a name |
 | 10 | **A bridge release and an install step** | Another server can try the product without reading two forks |
 | 11 | **A weather verb**, held as a world change | The last item of the owner's list for the GM name |
@@ -595,7 +594,7 @@ Each is useful alone, and none needs the one after it.
 
 - Is the request line ("make it a story") part of the product, or a setting that is off by
   default (section 6.6)?
-- May the Studio's authoring agent draft lessons and prompt edits from feedback, or should only
+- May the Studio service's authoring agent draft lessons and prompt edits from feedback, or should only
   people write them at first?
 - Which admin level should open the Writer name and which the GM name, once the level can be
   read?

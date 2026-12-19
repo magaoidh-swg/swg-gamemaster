@@ -210,7 +210,7 @@ outside goes quiet.
 
 | Tier | Runs | Does | Reads |
 |---|---|---|---|
-| People | Any time, in the studio ([studio.md](studio.md)) | Write or approve the setting, themes, server events, cast and arcs the tiers below work from | Everything |
+| People | Any time, in the Studio service ([studio.md](studio.md)) | Write or approve the setting, themes, server events, cast and arcs the tiers below work from | Everything |
 | Director | When an arc is created, and at each phase change | Writes the arc: premise, phases, cast, what changes in the world, what ends each phase | The whole arc, the outcome so far, player history |
 | Stage manager | On events during a live scene | Picks the next beat from the phase's plan; writes a line of dialogue or a short narration | The current phase and scene only |
 | None (rules) | Always | Pre-loaded reactions ("at half health, say X and flee"), budgets, cleanup, expiry | Nothing |

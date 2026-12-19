@@ -52,9 +52,9 @@ interface Shared {
   built?: BuiltInPrompt[];
   lessons?: Lessons;
   settings?: StudioSettings;
-  /** The Studio did not answer: no model can be shown or chosen. */
+  /** The Studio service did not answer: no model can be shown or chosen. */
   studioProblem?: string;
-  /** This server has the Model use page (the Studio's jobs or the runner's turns). */
+  /** This server has the Model use page (the Studio service's jobs or the runner's turns). */
   usage: boolean;
   /** This server keeps the runner's turns. */
   turnsPage: boolean;
@@ -204,7 +204,7 @@ function ModelPart({ role, title, model, shared }: { role: string; title: string
   );
 }
 
-/** A job of the Studio's that belongs to this agent, read only: its model is chosen on Settings. */
+/** A job of the Studio service's that belongs to this agent, read only: its model is chosen on Settings. */
 function JobLine({ job, shared }: { job: string; shared: Shared }) {
   const j = shared.settings?.jobs.find((x) => x.job === job);
   if (!j) return null;
@@ -364,7 +364,7 @@ function OnOff({ agent, title, shared }: { agent: Agent; title: string; shared: 
 
 /**
  * Whether the agent shows its keys: only when a program can connect as the agent, or when something is wrong. An agent that
- * runs here with no key left to take away, or the Writer with the Studio's key, has nothing to set up.
+ * runs here with no key left to take away, or the Writer with the Studio service's key, has nothing to set up.
  */
 function keysToShow(agent: Agent, mode: Mode | undefined, fixed: ReadonlyArray<{ role: string; variable: string }>): boolean {
   if (mode?.tokenAs || agent.revoked || agent.runs !== "here") return true;

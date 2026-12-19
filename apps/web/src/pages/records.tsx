@@ -1,6 +1,6 @@
 // The read pages: Now, Stories, one story, Characters, one character, Activity, Events.
-import { BUILDER_TONE, bridgeWords, builderWords, LEASE_TONE, leaseWords } from "@/lib/login";
-import { builderFitsRules } from "@/lib/rules";
+import { bridgeWords, LEASE_TONE, leaseWords } from "@/lib/login";
+import { BuilderLine } from "@/components/builder-line";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -148,21 +148,6 @@ function WaitsForYou() {
   );
 }
 
-/**
- * Whether the game was started with the character builder on (#267): a warning only where the server's ruleset does not
- * fit it (#511: Official, or a Custom whose gift switches are strict). A ruleset that cannot be read keeps the warning.
- */
-function BuilderLine({ bridge }: { bridge: Overview["bridge"] }) {
-  const rules = useLoad(() => api.ruleset().catch(() => undefined), []);
-  const builder = builderWords(bridge, builderFitsRules(rules.data));
-  if (!builder) return null;
-  return (
-    <div className={BUILDER_TONE[builder.level]} role={builder.level === "credits" || builder.level === "on" ? "alert" : undefined}>
-      {builder.text}.
-    </div>
-  );
-}
-
 /** The bridge's lease on each game server process (#539): one line, and a line for each process under Details. */
 function LeaseLines({ lease }: { lease: Overview["lease"] }) {
   const words = leaseWords(lease);
@@ -187,7 +172,7 @@ export function NowPage() {
   // What this server has: a section for something it does not have is left out, and not asked for.
   const there = useHas();
   const overview = useLoad(() => api.get<Overview>("overview"), []);
-  // The studio may not be running: then there is nothing to warn about from it, and nothing is shown.
+  // The Studio service may not be running: then there is nothing to warn about from it, and nothing is shown.
   const failing = useLoad(() => (there("usage") ? studio.failing().catch(() => [] as FailingJob[]) : Promise.resolve([] as FailingJob[])), [there("usage")]);
   const stories = useLoad(() => (there("stories") ? api.get<Story[]>("stories?status=open") : Promise.resolve([] as Story[])), [there("stories")]);
   const calls = useLoad(() => api.get<ToolCall[]>("calls?limit=15"), []);

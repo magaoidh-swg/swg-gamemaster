@@ -40,7 +40,7 @@ and `oven/bun:1.4.5-alpine`, and a PostgreSQL 17 beside the tests:
   game's container: inspect, a missing container, an exec with an exit code and both streams, and
   an exec with 200,000 bytes of stdin answered as on Node. Its health check turned healthy.
 - One scenario was run in Bun with a model that cannot be reached: the runner bundled itself,
-  started the service and the made-up game, the tell became a turn, the Studio claimed it and the
+  started the service and the made-up game, the tell became a turn, the Studio service claimed it and the
   report was written. **No model was asked**, so a whole scenario run in Bun is *unverified*.
 - A real game was not available: the bridge, the tells and a turn against a running game in Bun are
   *unverified* until a test stack runs this image.

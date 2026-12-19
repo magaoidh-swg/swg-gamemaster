@@ -103,7 +103,8 @@ regenerated file.
 
 ## What CI runs
 
-`.github/workflows/ci.yml`, on every pull request: job `check` (Bun 1.4.5: typecheck, the tests in Bun with a
+`.github/workflows/ci.yml`, on every pull request: job `check` (the shared SWG skills installed and checked
+from `swg-agent-skills.lock.json` with Node 24, then Bun 1.4.5: typecheck, the tests in Bun with a
 PostgreSQL, build, the image builds), job `studio` (the five commands above),
 job `web` (the build). The PostgreSQL services and the base image of the build are pulled through
 `mirror.gcr.io/…` (`library/postgres`, `oven/bun`), Google's mirror of Docker Hub: Docker Hub refuses pulls from the shared

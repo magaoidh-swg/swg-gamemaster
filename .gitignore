@@ -19,3 +19,32 @@ __pycache__/
 
 # the scenarios write their reports here (docs/scenarios.md); a release keeps its own in docs/history/scenarios/
 scenario-reports/
+
+# The shared SWG agent skills, installed from swg-agent-skills.lock.json by tools/install-skills.mjs
+# (AGENTS.md section 3): regenerate, never commit. Named one by one, because this repository's own
+# skills share the plugins' prefixes (swg-source-engine, core3-engine).
+/.agents/swg-agent-skills-installed.json
+/.agents/skills/core3-lua/
+/.agents/skills/core3-server/
+/.agents/skills/core3-tuning/
+/.agents/skills/swg-client-drive/
+/.agents/skills/swg-client-verify/
+/.agents/skills/swg-handoff-triage/
+/.agents/skills/swg-source-build/
+/.agents/skills/swg-source-client-build/
+/.agents/skills/swg-source-client-build-stock/
+/.agents/skills/swg-source-client-runtime/
+/.agents/skills/swg-source-integration/
+/.agents/skills/swg-source-server/
+/.claude/skills/core3-lua/
+/.claude/skills/core3-server/
+/.claude/skills/core3-tuning/
+/.claude/skills/swg-client-drive/
+/.claude/skills/swg-client-verify/
+/.claude/skills/swg-handoff-triage/
+/.claude/skills/swg-source-build/
+/.claude/skills/swg-source-client-build/
+/.claude/skills/swg-source-client-build-stock/
+/.claude/skills/swg-source-client-runtime/
+/.claude/skills/swg-source-integration/
+/.claude/skills/swg-source-server/

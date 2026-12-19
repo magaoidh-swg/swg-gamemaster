@@ -6,6 +6,7 @@
  * node:sqlite), or memory when there is no state folder. Nothing here touches
  * the game's database.
  */
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -14,6 +15,7 @@ import type { TellDecision, TellName, TellRefusal } from "./route.js";
 import { limitsOf, TURN_TEXT_MAX, type TurnKind, type TurnLimits, type TurnState } from "./turns.js";
 import { planKept, type Ticket, type TicketChange, type TicketEntry, type TicketState } from "./ticket.js";
 import { parseScope, sameScope, scopeChange, scopeText, type Scope } from "./scope.js";
+import { SESSION_RULES_KEY, sessionParts } from "./sessions.js";
 
 export interface Story {
   id: string;
@@ -1112,6 +1114,9 @@ export interface Store {
   settings(): Promise<Record<string, StoredSetting>>;
   /** Save one setting; `undefined` takes it away, and the value from the environment or the settings file stands again. */
   setSetting(key: string, value: string | undefined, by: string, now: string): Promise<void>;
+  /** Save the effective rules and end the kept conversations if the decision changed them. */
+  saveRules<T>(plan: (saved: Record<string, StoredSetting>) => { writes: Array<[string, string | undefined]>; changed: boolean; result: T }, by: string, now: string): Promise<T>;
+  sessionRulesRevision(): Promise<string>;
   /** Record a gift, or a quest's promised reward. Returns its number. */
   addGift(g: Omit<Gift, "n">): Promise<number>;
   /**
@@ -1283,6 +1288,20 @@ interface Db {
    */
   transaction<T>(work: (db: Pick<Db, "run" | "all">) => Promise<T>, keys: readonly string[]): Promise<T>;
   close(): Promise<void>;
+}
+
+async function readSettings(db: Pick<Db, "all">): Promise<Record<string, StoredSetting>> {
+  const rows = await db.all<{ k: string; v: string; saved_by: string; updated: string }>("select k, v, saved_by, updated from setting order by k");
+  return Object.fromEntries(rows.map((r) => [r.k, { value: r.v, by: r.saved_by, updated: r.updated }]));
+}
+
+async function writeSetting(db: Pick<Db, "run">, key: string, value: string | undefined, by: string, now: string): Promise<void> {
+  if (value === undefined) await db.run("delete from setting where k = ?", [key]);
+  else await db.run("insert into setting (k, v, saved_by, updated) values (?, ?, ?, ?) on conflict (k) do update set v = excluded.v, saved_by = excluded.saved_by, updated = excluded.updated", [key, value, by, now]);
+}
+
+async function sessionRulesRevision(db: Pick<Db, "all">): Promise<string> {
+  return (await db.all<{ v: string }>("select v from setting where k = ?", [SESSION_RULES_KEY]))[0]?.v ?? "";
 }
 
 /** The PostgreSQL advisory lock that migrations hold. Any number; this one is the store's. */
@@ -3835,11 +3854,15 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async putSessionBlob(b, now) {
-      await db.run(
-        `insert into session_blob (key, session, name, player, agent, data, size, updated) values (?, ?, ?, ?, ?, ?, ?, ?)
-         on conflict (key) do update set data = excluded.data, size = excluded.size, updated = excluded.updated, agent = excluded.agent`,
-        [b.key, b.session, b.name, b.player, b.agent, b.data, Buffer.byteLength(b.data, "utf8"), now],
-      );
+      await db.alone(async (locked) => {
+        // A runner that claimed before a rule change can finish, but its history cannot reappear.
+        if ((sessionParts(b.session)?.revision ?? "") !== await sessionRulesRevision(locked)) return;
+        await locked.run(
+          `insert into session_blob (key, session, name, player, agent, data, size, updated) values (?, ?, ?, ?, ?, ?, ?, ?)
+           on conflict (key) do update set data = excluded.data, size = excluded.size, updated = excluded.updated, agent = excluded.agent`,
+          [b.key, b.session, b.name, b.player, b.agent, b.data, Buffer.byteLength(b.data, "utf8"), now],
+        );
+      }, [SESSION_RULES_KEY]);
     },
 
     async getSessionBlob(key) {
@@ -4500,14 +4523,20 @@ function build(db: Db, kind: string, where: string): Store {
       await db.run(`update tool_call set ticket = ? where n in (${list.map(() => "?").join(", ")})`, [ticket, ...list]);
     },
 
-    async settings() {
-      const rows = await db.all<{ k: string; v: string; saved_by: string; updated: string }>("select k, v, saved_by, updated from setting order by k");
-      return Object.fromEntries(rows.map((r) => [r.k, { value: r.v, by: r.saved_by, updated: r.updated }]));
-    },
+    settings: () => readSettings(db),
+    setSetting: (key, value, by, now) => writeSetting(db, key, value, by, now),
+    sessionRulesRevision: () => sessionRulesRevision(db),
 
-    async setSetting(key, value, by, now) {
-      if (value === undefined) await db.run("delete from setting where k = ?", [key]);
-      else await db.run("insert into setting (k, v, saved_by, updated) values (?, ?, ?, ?) on conflict (k) do update set v = excluded.v, saved_by = excluded.saved_by, updated = excluded.updated", [key, value, by, now]);
+    async saveRules(plan, by, now) {
+      return db.alone(async (locked) => {
+        const { writes, changed, result } = plan(await readSettings(locked));
+        for (const [key, value] of writes) await writeSetting(locked, key, value, by, now);
+        if (changed) {
+          await writeSetting(locked, SESSION_RULES_KEY, randomUUID().replaceAll("-", ""), by, now);
+          await locked.run("delete from session_blob");
+        }
+        return result;
+      }, [SESSION_RULES_KEY]);
     },
 
     async addGift(g) {

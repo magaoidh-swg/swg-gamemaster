@@ -193,9 +193,11 @@ describe("a change", () => {
     expect(plan.writes).toContainEqual(["ruleset", "custom"]);
     expect(plan.writes.filter(([k]) => SWITCH_IDS.some((id) => k === `ruleset.${id}`))).toHaveLength(SWITCH_IDS.length);
     expect(plan.loosens).toEqual(["code"]);
-    // from Testing: its switches, one changed; the team alone asking for themselves is stricter and asks nothing
-    const fromTesting = planRuleset(rulesetFrom({ ruleset: row("testing") }), { ruleset: "custom", switches: { forSelf: "team" } });
-    expect(fromTesting).toMatchObject({ after: { ...TESTING, forSelf: "team" }, loosens: [] });
+    // A name's list can count as the team under Custom, even when the switch values are carried over from Testing.
+    const testing = rulesetFrom({ ruleset: row("testing") });
+    const fromTesting = planRuleset(testing, { ruleset: "custom", switches: { forSelf: "team" } });
+    expect(fromTesting).toMatchObject({ after: { ...TESTING, forSelf: "team" }, loosens: ["forOthers", "forWorld"] });
+    expect(planRuleset(testing, { ruleset: "custom", switches: { forOthers: "nobody", forWorld: "nobody" } }).loosens).toEqual([]);
   });
 
   it("back to the configuration takes every row away", () => {

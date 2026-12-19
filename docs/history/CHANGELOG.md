@@ -30,6 +30,8 @@ a release gives that heading its version and starts an empty one.
   OWED REWARDS and every try whose result is not known. No backwards compatibility: store migration 51 drops
   everything earned and not paid before this release (the old claims and owed rows, the quests' records and their
   choices, every promise still held) and closes every arc and event payout not yet paid as NOT paid.
+- **Kept in-game conversations start fresh once on upgrade.** The service records the effective rules on startup and clears older snapshots whose rules are unknown. No store reset is needed.
+- Fourth dev trial (#605): keep war points, start fresh conversations after rule changes, enforce Testing’s team-only requests, show the character builder on Settings, and fix or document login, countdown, NewsNet, notice and effect findings.
 - **Window endings after the third trial of bridge 10** (#596): no close and no warning after a handback clean that ended `cleaned` (the clean closed the window; one that `stopped` or `failed` ends no window); a close the service did not send is "closed in the game; the service does not know by whom"; `ask action=close` ends an agent's own question early (an operator's any; never a ticket's, a report's or an offer's), recorded once the game confirms; `world action=remove` refuses war points before any approval; the Writer answers about its own earlier proposals without a hedge; a lease end closes windows within about 40 s, and after a clean no `logout` event is written (the documents say so).
 - **The 0.59.0 cycle's lessons are in the agents' skills** (`gm-workflow`, `gm-checks`, `swg-source-bridge`,
   `swg-source-engine`, `gm-studio`, `gm-web-page`, `gm-in-game-test`): worktrees, no auto-merge, the dev checklist
