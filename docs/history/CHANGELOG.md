@@ -6,6 +6,11 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **GM bridge 10 is published** as the release
+  [`gm-bridge-10`](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-10) of swgsource-dsrc, for
+  service 0.59.0 (#212). Its chat server patch is cut from the src fork's `bridge-src` branch: the upstream base and
+  the chat server's three files only. The getting-started guide and the bridge's README point at it.
+
 ## Server 0.59.0
 
 **The service speaks the final GM bridge 10, and only it.** The lease, interests, the game's own effects and what the

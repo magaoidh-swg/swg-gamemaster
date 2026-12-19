@@ -67,10 +67,10 @@ entries), then the game image with bridge 10; never the other way round
 ([the protocol's versions](../docs/design/gm-bridge-protocol.md#6-versions)).
 
 Service 0.59.0 speaks GM bridge 10 in its final form only (`hello` answers `askEnds=1 gcwPending=1
-leaseOpens=1`) and refuses a game on an older bridge; a service before 0.59.0 speaks the published
-[GM bridge 9](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-9). The commands
-below use the version 10 archive name for a maintainer's local build or a published archive once
-available.
+leaseOpens=1`) and refuses a game on an older bridge: it wants the published
+[GM bridge 10](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-10). A service
+before 0.59.0 speaks the published
+[GM bridge 9](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-9).
 
 ## Install it on a stock SWG Source server
 
