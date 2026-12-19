@@ -1,4 +1,4 @@
-// A conversation as the Studio stores it, made into what the chat's thread shows when it is opened again: the
+// A conversation as the Studio service stores it, made into what the chat's thread shows when it is opened again: the
 // person's words, and for each answer of the Writer its tool calls with their results, then its words. The Writer's
 // thinking is never stored, so an answer read back has none. No imports: the thread's own type is held to this
 // shape where it is given to the runtime (components/writer-provider.tsx).

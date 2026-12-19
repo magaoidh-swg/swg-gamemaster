@@ -8,7 +8,7 @@ import type { ChatChoice } from "@/lib/chat-choice";
 import type { FormTool } from "@/lib/form-tools";
 import type { OwnJob } from "@/lib/writer-panel";
 
-/** What the Studio is told of the form a turn comes from. */
+/** What the Studio service is told of the form a turn comes from. */
 export interface FormShown {
   /** The kind of entry the form holds: a kind of lore entry, or `news` for a headline. */
   kind: string;
@@ -55,9 +55,9 @@ export interface FormAt {
 }
 
 export interface Writing {
-  /** This server has the Studio: without it there is no Writer, no panel and no box on a form. */
+  /** This server has the Studio service: without it there is no Writer, no panel and no box on a form. */
   has: boolean;
-  /** What the Studio says of itself; undefined until it has answered, or when it does not. */
+  /** What the Studio service says of itself; undefined until it has answered, or when it does not. */
   info: StudioInfo | undefined;
   /** The panel is open. Kept in the browser. */
   open: boolean;
@@ -73,14 +73,14 @@ export interface Writing {
   loading: boolean;
   /** Reads a stored conversation into the thread. False when it no longer exists. */
   openConversation: (id: string) => Promise<boolean>;
-  /** Begins a new conversation: the Studio makes it with its first ask. */
+  /** Begins a new conversation: the Studio service makes it with its first ask. */
   begin: () => void;
   /** A conversation was deleted: if the thread holds it, a new one begins. */
   gone: (id: string) => void;
   /** The model of the conversation and what the person is making, as the composer shows them. */
   choice: ChatChoice | undefined;
   setChoice: (choice: ChatChoice) => void;
-  /** The Studio's providers and each job's model; undefined when they could not be read: nothing can be chosen then. */
+  /** The Studio service's providers and each job's model; undefined when they could not be read: nothing can be chosen then. */
   settings: StudioSettings | undefined;
   /** The form on this page that the Writer can fill in. */
   form: FormAt | undefined;

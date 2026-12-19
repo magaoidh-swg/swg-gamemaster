@@ -165,7 +165,7 @@ export const LIMIT_WORDS: ReadonlyArray<{ key: "seconds" | "calls" | "tokens" | 
   { key: "tokens", label: "Tokens in one answer", means: "What the model is sent fresh and what it writes. What it reads again from the provider's cache (the prompt and the tools, with every request) is not counted here: it is shown beside each turn, and the tool calls and the cents hold it. Over it, the answer ends.", min: 10_000, max: 2_000_000 },
   { key: "perDay", label: "Answers for one player in a day", means: "After that the player is told to come back tomorrow, or to ask a person.", min: 1, max: 500 },
   { key: "dayTokens", label: "Tokens of this name in a day", means: "Counted as for one answer: sent fresh and written, not read from the cache. 0: no limit. Over it, the name is not available until midnight UTC.", min: 0, max: 100_000_000 },
-  { key: "eventsPerDay", label: "Turns the game's events start in a day", means: "A line heard in a scene, a finished quest, a returning player, a decision. 0: events start none. After that, events start nothing until midnight UTC.", min: 0, max: 1000 },
+  { key: "eventsPerDay", label: "Turns the game's events start in a day", means: "A line heard in a scene, a finished quest, a find or a decision. 0: events start none. After that, events start nothing until midnight UTC.", min: 0, max: 1000 },
   { key: "cost", label: "Cents one answer may cost", means: "0: no limit. An answer over it ends. A model with no known price cannot be held to it: then every answer is refused before it starts, and this page says so.", min: 0, max: 10_000 },
   { key: "dayCost", label: "Cents this name may cost in a day", means: "0: no limit. Over it the name is not available until midnight UTC, and events start nothing. A model with no known price cannot be held to it: then every answer is refused before it starts, and this page says so.", min: 0, max: 1_000_000 },
   { key: "keepTurns", label: "Turns of a conversation kept word for word", means: "A player's newest turns with this name, never summarised. Fewer than the next one.", min: 1, max: 30 },
@@ -213,7 +213,7 @@ export function nameLimitLines(
 
 /**
  * Why a name's cents limits cannot be applied (#288): the model that answers players here has no price in
- * the Studio's list, so the runner refuses every turn of the name before it starts. Undefined: they hold, or
+ * the Studio service's list, so the runner refuses every turn of the name before it starts. Undefined: they hold, or
  * there is no cents limit, or the model is not known.
  */
 export function unpricedLimitText(limits: { cost?: number; dayCost?: number }, model: { provider: string; model: string; priced?: boolean } | undefined): string | undefined {

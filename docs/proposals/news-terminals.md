@@ -111,7 +111,7 @@ sequenceDiagram
 | The client | Nothing |
 | The service | A `news` table; headlines made by rule from arc and story events; a tool `news` (list, add, remove, publish); the edition sent to each planet when it changes and after a restart |
 | The web application | A page "News" under "In the game": the edition for each planet, each headline's source, edit and remove |
-| The Studio | Optional: the job "Writing the news" |
+| The Studio service | Optional: the job "Writing the news" |
 
 ### Also with no change to the game
 
@@ -166,7 +166,7 @@ The game's side of step 2 is merged in the game's scripts (the news script liste
 terminal's template, and the verb `news`, at bridge 1). A game whose image predates bridge 1 shows
 the game's own headline; the News page says which this game does.
 
-Step 3 is built: the Studio's job "Writing the news" and a switch on the News page. One thing
+Step 3 is built: the Studio service's job "Writing the news" and a switch on the News page. One thing
 differs from section 3: a model's headline always waits for a person, with no switch to publish
 it unread (AGENTS.md section 8). It is described in `docs/design/game-master.md`, "The news".
 

@@ -1,4 +1,4 @@
-// Feedback: what people said about finished work (tickets, stories, calls, the Studio's replies),
+// Feedback: what people said about finished work (tickets, stories, calls, the Studio service's replies),
 // each with the copy of what it was about. Open feedback is what a review reads; a person dismisses
 // what needs no more thought, reopens it, or deletes it.
 import { Link, useSearchParams } from "react-router";
@@ -17,7 +17,7 @@ import { roleWord } from "@/lib/team";
 import type { Feature } from "@/lib/features";
 import { ReviewPart } from "./review-part";
 
-/** What feedback can be given on, on this server: a ticket, a story and the Studio only where they exist. */
+/** What feedback can be given on, on this server: a ticket, a story and the Studio service only where they exist. */
 const feedbackOn = (there: (f: Feature) => boolean): string =>
   [there("tickets") ? "a ticket" : "", there("stories") ? "a story" : "", "a call an agent made", there("studio") ? "a reply of the Writer" : "", "an answer an agent gave in game"].filter(Boolean).join(", ");
 

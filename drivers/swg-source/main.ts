@@ -25,7 +25,7 @@
  * A token under a role's old name (DIRECTOR, STAGE, STORYTELLER, COMPANION) opens the role that
  * replaced it, for one release. testCharacters in the settings file: who the QA mode may change.
  */
-import { rulesetNow, rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
+import { reconcileSessionRuleset, rulesetNow, rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
 import { agentToolsPlan, agentToolsView, saveAgentTools, toolsHeldOff } from "../../packages/core/agent-tools-now.js";
 import { capsHeld, unknownRulesetNote, unknownSavedRulesetNote } from "../../packages/core/ruleset.js";
 import { tellRules } from "../../packages/core/route.js";
@@ -216,6 +216,7 @@ async function main(): Promise<void> {
   console.error(`[swg-gamemaster] store: ${startupStore.kind} (${startupStore.where})`);
   const unknownSaved = unknownSavedRulesetNote(await startupStore.settings(), settings);
   if (unknownSaved) console.error(`[swg-gamemaster] ${unknownSaved}`);
+  await reconcileSessionRuleset(startupStore, settings);
   // A call a person approved that was still running when the service stopped: it is not run again.
   const interrupted = await approvals.recover();
   if (interrupted) console.error(`[swg-gamemaster] approvals: ${interrupted} approved call(s) were running when the service stopped; they are marked failed and are not run again`);
@@ -276,7 +277,7 @@ async function main(): Promise<void> {
   });
   turnDesk = desk;
   // Events start turns (issue #211): each read of the game's event file, once stored, may wake the game
-  // master (a scene, a quest, a find, a returning player) or the turn that opened a window; a person's
+  // master (a scene, a quest, a find) or the turn that opened a window; a person's
   // decision wakes the turn that asked for it. Only for a name answered here, while its agent is on.
   const wakes = createWakeIntake({
     // the story an actor serves, read as its moment is queued (#543): the game master keeps whom actors were placed for

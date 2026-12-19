@@ -1,4 +1,4 @@
-// "Write a season" in the Studio (issue #191, slice 7): what a person asks for, checked, and the
+// "Write a season" in the Writers' room (issue #191, slice 7): what a person asks for, checked, and the
 // message the arc job is sent. The model drafts linked arcs with the author's tools, and the season's
 // themes with their times beside them (#486); each is a draft a person reads, approves and arms. No React here.
 

@@ -1,4 +1,4 @@
-// The studio: the conversation with the Writer at full width, and the list of the others. It is the one conversation a
+// The Studio service: the conversation with the Writer at full width, and the list of the others. It is the one conversation a
 // person carries from page to page (#481, components/writer-provider.tsx): the panel beside every other page shows
 // the same thread, and the conversation opened here is the one the panel talks in after. What a person is making
 // and the model, its effort and thinking are chosen in the composer, for each conversation (#483); Settings holds
@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { useWriter } from "@/lib/writer";
 import { FeedbackBox } from "@/components/feedback";
 
-/** Feedback on the Studio's replies in this conversation, newest first: what was asked and answered is kept with it. */
+/** Feedback on the Writer's replies in this conversation, newest first: what was asked and answered is kept with it. */
 function RepliesFeedback({ conversation, turns }: { conversation: string; turns: number }) {
   const [messages, setMessages] = useState<StoredMessage[]>([]);
   useEffect(() => {

@@ -63,7 +63,7 @@ export function offMeans(a: Pick<AgentLike, "defined">, variable?: string): stri
 export function connectsWith(a: AgentLike, fixed: ReadonlyArray<{ role: string; variable: string }>): string {
   if (a.revoked) return "Withdrawn: its key is refused, and its calls stay in the log under its name.";
   const configured = a.defined ? fixed.find((f) => f.role === a.defined) : undefined;
-  // The Studio's authoring agent connects with its mode's key of the configuration; every other agent that runs here gets a key for each turn.
+  // The Studio service's authoring agent connects with its mode's key of the configuration; every other agent that runs here gets a key for each turn.
   if (a.runs === "here" && a.defined === "author") return configured ? `It runs in this application. It connects with the key ${configured.variable} of the server's configuration, which the Studio service holds: there is nothing to set up.` : "It runs in this application. The server's configuration has no key for it, so it cannot connect.";
   if (a.runs === "here") {
     // a key given to a program before every agent ran here (issue #229) still opens it, until a person takes it away

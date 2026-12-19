@@ -253,7 +253,7 @@ function PhaseList({ a, live, regions }: { a: ArcView; live: boolean; regions: r
                     const row = (a.world ?? []).filter((c) => c.phase === i && c.key.endsWith(`:${n}`)).at(-1);
                     return (
                       <li key={n} className="flex flex-wrap items-baseline gap-2">
-                        {row ? <WorldBadge state={row.state} result={row.result} /> : <Badge variant="outline">when it begins</Badge>}
+                        {row ? <WorldBadge {...row} /> : <Badge variant="outline">when it begins</Badge>}
                         <span>{row?.text ?? worldLine(w, regions)}</span>
                         {row?.state === "failed" && row.result ? <span className="text-destructive">{row.result}</span> : null}
                       </li>

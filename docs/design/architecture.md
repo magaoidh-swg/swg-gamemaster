@@ -3,7 +3,7 @@
 ## Layers
 
 ```
- agent: the application's own (the Studio's runner),     speaks MCP only
+ agent: the application's own (the Studio service's runner),     speaks MCP only
         or your coding agent (Claude Code, Codex)
         |
         v

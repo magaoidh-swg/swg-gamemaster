@@ -2,7 +2,7 @@
 // `open_page` opens a page of the menu, `open_entry` one entry's page, `set_filter` types into a list's text filter.
 // None of them changes anything: each is a step a person could take with a link, and the page that opens asks the
 // service for what it shows with the person's own session, so it shows them nothing they could not open themselves.
-// The tools of the page that opens come with the next request: the Studio swaps them in for the rest of the turn
+// The tools of the page that opens come with the next request: the Studio service swaps them in for the rest of the turn
 // (studio/forms.py), and tells the Writer what the page is from its own copy of the registry.
 // No React: the provider (components/writer-provider.tsx) navigates and waits for the page. Tested in
 // packages/web/page-tools.test.ts.
@@ -17,7 +17,7 @@ const NEW_KINDS: readonly ContentKind[] = ["setting", "theme", "event", "cast", 
 export const OPENABLE = Object.keys(PAGES)
   .filter((route) => !route.includes(":"))
   .sort();
-/** The routes `open_entry` opens: an entry's page by its `:param`. The Studio's conversations are not entries. */
+/** The routes `open_entry` opens: an entry's page by its `:param`. The Studio service's conversations are not entries. */
 export const ENTRY_PAGES = Object.keys(PAGES)
   .filter((route) => route.includes("/:") && !route.startsWith("/author"))
   .sort();

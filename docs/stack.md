@@ -91,7 +91,7 @@ application uses, with an example for each. An old address is not kept (no backw
 | Arcs, and one arc | What is true of the world for many players, in phases (an arc puts no quest in a journal): who each is for, its phases (each folds to one line of how it ends, what it pays and places; a long arc opens on the phase that runs), which one runs, its count, who took part, the arc's budget with what it has given, the log; when it runs, and where it stands on the roadmap (scheduled, waiting and why, started, missed and why) | Start, put on the roadmap or take off it, count, advance, suspend, resume, cancel |
 | Stories, and one of them | A character's story in play, its brief and activity timeline, plus stories waiting for login | Cancel a queued start, add a note, rewrite the brief, close or archive a story |
 | World | Which zones of the game are up, since when, and what waits for each. What the game master has put into the world for everyone, and what was last said with a character that answers by itself | Switch a zone to "do not use" or back; look now; take a hand-placed change out; keep something you saw working in game as a good spot (a place in the lore that agents are offered first) |
-| News | Each planet's edition as a player reads it, every headline with the arc or story it came from, and whether characters are named. The game's login message: what players read at login now, read from the game, and what was last set here and when | Write a headline (its words, a planet or everywhere, for how many days); change or remove any; switch names on or off. Switch on "A model writes the news" (when the Studio runs): each new rule-made headline is written again by the model of the job "Writing the news" and waits under "Waiting for you" until you publish, edit or remove it; publishing it takes the place of the rule-made one. The page says whether this game's NewsNet terminals show the editions (bridge 9 and later). Set or clear the login message, and switch on "show the running arc's phase as the login message". The game saves that message itself: it stays until it is cleared |
+| News | Each planet's edition as a player reads it, every headline with the arc or story it came from, and whether characters are named. The game's login message: what players read at login now, read from the game, and what was last set here and when | Write a headline (its words, a planet or everywhere, for how many days); change or remove any; switch names on or off. Switch on "A model writes the news" (when the Studio service runs): each new rule-made headline is written again by the model of the job "Writing the news" and waits under "Waiting for you" until you publish, edit or remove it; publishing it takes the place of the rule-made one. The page says whether this game's NewsNet terminals show the editions (bridge 9 and later). Set or clear the login message, and switch on "show the running arc's phase as the login message". The game saves that message itself: it stays until it is cleared |
 | Resources | What the ground and the market hold, by planet: each live resource type with its class, about how many days it has left, its attributes (the ones in the top tenth of their class marked), whether it is rare, how many harvesters draw on it there, the listings with the lowest, median and highest asking price a unit, and a small trend of the lowest price from the readings kept. When it was read, and what changed in the last week. Nobody is named; a count that fewer than three owners stand behind is "a few". The page is there only on a server whose game database is set and has been read | Read again (at most once a minute); filter by planet, class, rare or leaving and text, sort by days left, harvesters or the lowest asking price |
 | Characters, and one character | Every player's character the game master has dealt with; for one character, what they were given and what is left of their budget for today | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote; and what the names answered here remember about every character (notes: find, read, change, delete) |
 
@@ -108,7 +108,7 @@ application uses, with an example for each. An old address is not kept (no backw
 | Page | Shows | Can do |
 |---|---|---|
 | Agents | A tab for each agent this server has (on two pages since #510: In-game agents, Support and the Game Master; External agents, the Writer; on a Core3 server the Game Master, the mode `staff`), each tab with a dot that says whether the agent is on, and one agent shown at a time. Its header: what it is for, when it last answered, and the switch. Under it, in sections: its names in game, each with who may use it, the limits of its turns as a short list and its greeting; what it may do (who it may act on, its approval policy, what it does alone while that policy holds, its tools with how many of them it has and the ones switched off for it struck through, linked to their list on the Rules page under Custom, and how a program could still connect as it when one can); its limits as a list the service names line by line, a red cross beside what it may never do and a green tick beside what it does and how far (issue #468), and the ruleset's switches that hold it; its model (its own or the job "Answering a player in game"'s, with the recommended one; the Game Master's characters' voice model, the Writer's Studio jobs' models); its prompts in versions and its lessons (each a shared list inside the tab: a text filter, selects, a sort and pages once they pass a page). Its address is `/agents` (the External agents: `/agents/external`), and `/agents#support` or `/agents#name-holocron` opens an agent's tab or a name's row. Which page an agent is on is the service's word (`inGame`). Its names in game say which of them the game hands over: a tell for it has come, the setting `chatNames` lists it, or neither (the service cannot read the game's chat configuration) | Choose an agent's approval policy, pause or resume what it does alone, switch it off or on, give it a model and effort of its own or let it follow the job's, try it; add, change, remove a name (bound to that agent), forget its conversations; save a prompt version, make one live; write, retire, restore a lesson. Saved in the database; used from the agent's next call or turn on |
-| Rules | The server's ruleset: four profiles by the kind of server (Official, Personal, Testing, Custom; #511), each a card with what it is for, which game it fits (the character builder on or off), a tick for what it allows and a cross for what it refuses, and on Personal what still holds; where the choice came from; every switch under three headings with its value, each value's tick or cross and what a person sees when it refuses; under Custom, **Agents' tools**: each agent with how many of its tools it has ("23 of 26 tools") and its list, a checkbox for each tool under the headings the service names, with a filter and all or none of a heading (issue #427); under another profile, one line when a choice is kept; the test list | Choose a profile; under Custom, choose each switch, and switch single tools of an agent off or back on; "Use the configuration". Loosening asks for the password again, and so does switching a tool back on. Set the test characters (under a ruleset that holds the list, adding one asks for the password again). Saved in the database; held from the next call on |
+| Rules | The server's ruleset: four profiles by the kind of server (Official, Personal, Testing, Custom; #511), each a card with what it is for, which game it fits (the character builder on or off), a tick for what it allows and a cross for what it refuses, and on Personal what still holds; where the choice came from; every switch under three headings with its value, each value's tick or cross and what a person sees when it refuses; under Custom, **Agents' tools**: each agent with how many of its tools it has ("23 of 26 tools") and its list, a checkbox for each tool under the headings the service names, with a filter and all or none of a heading (issue #427); under another profile, one line when a choice is kept; the test list | Choose a profile; under Custom, choose each switch, and switch single tools of an agent off or back on; "Use the configuration". Loosening asks for the password again, and so does switching a tool back on. Set the test characters (under a ruleset that holds the list, adding one asks for the password again). Saved in the database. Changes take effect on the next call and end kept in-game conversations |
 
 **Records**: who did what, for looking back. Nothing here is written by a person. One page, **Records**, with a tab for each; every tab keeps its own address (`/activity`, `/tells`, `/turns`, `/changes`, `/given`, `/feedback`, `/usage`, `/events`, `/audit`), and `/records` opens the first.
 
@@ -119,8 +119,8 @@ application uses, with an example for each. An old address is not kept (no backw
 | Turns | Every answer this application's own agent gave to a player: who asked, what they wrote, the answer, how it ended and why, the tool calls the service recorded, the tokens, and, collapsed, what the turn was given for itself (its own part of the prompt: the open tickets, the notes, where the player stood; #436) | Filter by name and by how it stands, or show only the turns that said they would act and made no call (#383); stop a turn that waits or runs |
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
 | Given | Everything the game master gave or promised: totals by day, by agent and by character, the largest receivers, each gift with what it is worth and a link to its story, arc and approval, and today's budgets with what is left of each | Choose today, 7, 30 or 90 days |
-| Feedback | What people said about tickets, stories, calls agents made and the Writer's replies, each with the copy of what it was about, open, used or dismissed | Dismiss, reopen, delete. Feedback itself is given on the ticket's page, the story's page, the Approvals page (each decided call and each that ran without asking) and under the Studio's replies. Beside it, Review feedback with its switch, its approval policy, its prompt in versions and its lessons |
-| Model use | What the application's own model calls used in the last 7 or 30 days: by job, by agent, by model and effort, and by day, with runs, failures, tokens in and out and an estimated cost; the models whose price is not known; the price list and its date. On every server whose agents answer players or that has the Studio's writing, a Core3 server included | |
+| Feedback | What people said about tickets, stories, calls agents made and the Writer's replies, each with the copy of what it was about, open, used or dismissed | Dismiss, reopen, delete. Feedback itself is given on the ticket's page, the story's page, the Approvals page (each decided call and each that ran without asking) and under the Studio service's replies. Beside it, Review feedback with its switch, its approval policy, its prompt in versions and its lessons |
+| Model use | What the application's own model calls used in the last 7 or 30 days: by job, by agent, by model and effort, and by day, with runs, failures, tokens in and out and an estimated cost; the models whose price is not known; the price list and its date. On every server whose agents answer players or that has the Studio service's writing, a Core3 server included | |
 | Game log | What the game server reported: logins, finished quests, what a scene's characters heard and said, a player's survey (the type and the best point it found, bridge 2) | Filter |
 | Audit | For the owner alone: behind a password it is asked for every time, declared private it is shown, and an open deployment refuses it with what to set instead (the tab's line and the Tools page's refusal of the tool `audit` say which): what was given and by whom, the calls that changed the game, the test list's changes, the team's characters by account (short labels, never an id) and their bazaar listings now, what the game's own customer service and god mode logs say the team did (admin commands with their targets and arguments, god mode, trades, credits; read from the files' newest end in the game's container, with names only), and "Not covered": which of the game's own logs are off (with the lines that turn them on), where their files start, what the game never records | Choose the last 7, 30 or 90 days; nothing is changed |
 
@@ -128,7 +128,7 @@ application uses, with an example for each. An old address is not kept (no backw
 
 | Page | Shows | Can do |
 |---|---|---|
-| Settings | Where models come from, which model does which job, and whether arcs start by their schedules; first, a warning when the game was started with the character builder switched on (bridge 8), or that it is not known | Save a provider's API key or address; choose a provider, a model and an effort for each job (for the Studio's jobs, what a new conversation starts with); try it. Switch the arcs' schedule off or on, set how many arcs it runs at once, release it after Stop everything |
+| Settings | Where models come from, which model does which job, and whether arcs start by their schedules; the same character builder status as Home, with the warning level set by the current rules profile | Save a provider's API key or address; choose a provider, a model and an effort for each job (for the Studio service's jobs, what a new conversation starts with); try it. Switch the arcs' schedule off or on, set how many arcs it runs at once, release it after Stop everything |
 | Settings, Holidays | The game's four shipped holidays: whether this game was started with each one's key, whether it runs now, and the approved events that name it, with what this server does about it | Nothing: a holiday is named on an event in the server lore, and its key is set in the game's configuration |
 | Connect a coding agent | The Tester key and the Developer key a coding agent or a test runner connects with: what each may do, what the ruleset makes of it, its approval policy, the test characters, its last use, the loop of an automated test; agents made by hand with a key of their own | Make a key (shown once, with the configuration for a harness; the Developer key after a warning), make a new one, take it away, switch it off or on, choose its approval policy; switch or withdraw an agent made by hand |
 | Tools, and one tool (under Connect a coding agent) | Every tool, what an agent is told about it, and the modes whose key can use it, by title, each opening the Agents page | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
@@ -239,7 +239,7 @@ The model list of a job comes from the provider itself, with the key you saved.
 
 **Effort and thinking on Claude.** The effort is sent as `output_config.effort`. Thinking is left
 to the model: every current Claude model thinks adaptively, guided by the effort, and refuses a
-thinking budget (`budget_tokens`), which is never sent. Whenever the model thinks, the Studio asks for the
+thinking budget (`budget_tokens`), which is never sent. Whenever the model thinks, the Studio service asks for the
 summary of its thinking (`display: "summarized"`): a Claude model returns it empty otherwise. The chat shows
 it as it arrives, folded shut above the answer, and does not store it. The chat's thinking switch "off" is sent as
 each model takes it: `{"type": "disabled"}` on Claude Haiku 5.5 (at effort high or below),
@@ -281,11 +281,11 @@ Game Master name set to words only runs on the Game Master's model too.
 
 The list is `RECOMMENDED_AGENTS` in `apps/studio/src/studio/models.py`
 ([why each](proposals/agents-review.md#64-the-recommendation)). An agent's own model is a row of
-the Studio's `studio.job` under `agent:<role>`; its turns are still runs of the job "Answering a
+the Studio service's `studio.job` under `agent:<role>`; its turns are still runs of the job "Answering a
 player in game" on the Model use page, which adds them up by agent too, and the Turns page names
 the model that answered each. A name's cents limit is checked against its agent's model.
 
-When the same step of a draft is refused three times in a row for the same reason, the Studio
+When the same step of a draft is refused three times in a row for the same reason, the Studio service
 stops the turn and says so, instead of trying for minutes.
 
 The authoring agent's work is tool calls with long, structured arguments, and that is where small
@@ -308,7 +308,7 @@ it saves is a draft, and a person reads it before approving.
 The compose file runs the data API open (`GM_WEB=open`): anyone who can reach the port can read
 the activity and write the lore. That is for a home network. To require a password, set
 `SWG_MCP_WEB_PASSWORD` on `core` in place of `SWG_MCP_WEB`; the web application then asks for it,
-and the studio accepts whoever `core` accepts. Agents always need a token for `/mcp`.
+and the Studio service accepts whoever `core` accepts. Agents always need a token for `/mcp`.
 
 The web application is reached in one of three ways, set on `core` and never on a page:
 
@@ -358,7 +358,7 @@ How the address is known:
   `SWG_MCP_WEB_PROXIES=none` is for a service people reach directly. With a list and no proxies set,
   `core` does not start.
 - **The pages and `/studio` ask first.** The web container serves the pages itself and proxies
-  `/studio` to the Studio, so for those it asks the service (`forward_auth` to `/api/reach`) before it
+  `/studio` to the Studio service, so for those it asks the service (`forward_auth` to `/api/reach`) before it
   answers. The list is kept in one place.
 - **What the service sees is what Docker shows it.** From the network, a client's own address
   arrives. From the host itself, and from **another container reaching a published port**, Docker
@@ -386,10 +386,10 @@ make that install write down an address that admits both.
 In every state (password, private, open), every request that changes something is taken only from
 the web application's own page: as JSON (`content-type: application/json`) and from the same origin
 (the browser's `Sec-Fetch-Site`, or its `Origin`). A browser sends JSON to another site's address only
-after asking it first (a CORS preflight), and neither the service nor the Studio ever says yes, so a
+after asking it first (a CORS preflight), and neither the service nor the Studio service ever says yes, so a
 web page open in the owner's browser cannot run a tool, approve a call or change a setting here; it
 gets `403` "This is done only from this web application's own page". The service asks this before
-any route runs (#415). `/mcp` and the Studio's runner (`/runner`) are not held to it: each takes a key
+any route runs (#415). `/mcp` and the Studio service's runner (`/runner`) are not held to it: each takes a key
 on every request, which another site cannot send either.
 
 A script of your own that POSTs to `/api/…` sends `content-type: application/json` (and no foreign
@@ -446,7 +446,7 @@ the agent asks, and is approved here.
 
 `core` holds the Docker socket: it is how the game master reaches the game server, and it is
 host-level access. Give the main token (developer mode) only to an agent you would give a shell on
-that host, and never to one a player's message can reach; the studio is given the `author` mode's
+that host, and never to one a player's message can reach; the Studio service is given the `author` mode's
 token, which cannot change the game.
 
 ## Modes, and which message reaches which
@@ -468,8 +468,8 @@ each with the limits set on the name's form, and each answer is on **Turns** (un
 this application answers nothing until a person chooses its mode and saves it: the Agents page and
 the Now page say so. Two things must be true for a turn to run:
 
-- The Studio's runner signs in to `/runner` with its own key: `GM_RUNNER_KEY` in `.env`, which the
-  compose file gives the game master service (`SWG_MCP_RUNNER_KEY`) and the Studio
+- The Studio service's runner signs in to `/runner` with its own key: `GM_RUNNER_KEY` in `.env`, which the
+  compose file gives the game master service (`SWG_MCP_RUNNER_KEY`) and the Studio service
   (`STUDIO_RUNNER_KEY`). Without one, the author token (`SWG_MCP_TOKEN_AUTHOR`) does it, and the
   service's log and the Settings page warn: whoever holds the author token could then claim any
   player's turn and read their conversations. With neither, every turn waits ten minutes and expires. The runner is on unless `STUDIO_RUNNER=false`.
@@ -490,7 +490,7 @@ headline form, what is typed into the box **Describe what you want** or into the
 that conversation with the form's tools. It runs with the model of the
 job the form is for: **Writing a story** on a story's form, **Writing an arc** on an arc's, and
 **Writers' room chat** on every other and on the News page. The turn waits for the page while it sets the
-fields; `STUDIO_FORM_WAIT_S` (default 120) is how long before the Studio ends a turn whose page
+fields; `STUDIO_FORM_WAIT_S` (default 120) is how long before the Studio service ends a turn whose page
 never answered. An arc is written in several calls (its words, each phase, each world change, what a
 phase pays, how it can end), each a request of its own in the one turn, so the model for **Writing
 an arc** must call tools well: a small local model is not enough. A story is written whole in one
@@ -502,7 +502,7 @@ model streams any, its thinking are read in the panel. A turn on a form is given
 so far (the newest `STUDIO_HISTORY_LIMIT` messages, 40 unless set): a long conversation makes each
 ask on a form cost more than a first one, and **New conversation** in the panel begins a short one.
 The conversations that a form's box kept to itself before the panel are still not among the Writers'
-room's conversations, and the Studio removes each a day after its last ask; every ask stays counted
+room's conversations, and the Studio service removes each a day after its last ask; every ask stays counted
 on the **Model use** page.
 
 **The review job** (issue #144) runs under the same switch. A review a person asks for on the
@@ -512,7 +512,7 @@ page. A Studio with `STUDIO_RUNNER=false` runs no review: the run stays queued.
 
 **The game master answered here.** A name bound to the game master mode and answered here also
 takes the game's events: a line heard or a fight in one of its scenes, a quest it wrote finished,
-something it placed found, a player with an open story back in the game. Each starts a quiet turn
+or something it placed found. Each starts a quiet turn
 (nothing is sent to the player; the turn's note is on Turns), at most "Turns the game's events
 start in a day" (60 by default) while the Game master agent is on. Switch the name off to take no
 requests from players; events still reach it. A person's decision on a call a turn asked for, and
@@ -565,7 +565,7 @@ Switching, connecting and taking a key away are the operator's actions, so they 
 A token of the server's configuration is the key of its mode's agent: the log names that agent,
 and switching the agent off refuses the token too. The Agents page and Connect a coding agent name them by variable and
 cannot change them. Two are needed there: `GM_TOKEN` (the service does not start without it) and
-`GM_TOKEN_AUTHOR` (the Studio's). `GM_RUNNER_KEY` is the runner's and the secret the two services
+`GM_TOKEN_AUTHOR` (the Studio service's). `GM_RUNNER_KEY` is the runner's and the secret the two services
 share; until it is set, `GM_TOKEN_AUTHOR` is that too (the Settings page warns). For the others,
 a key made on Connect a coding agent is the better choice: it can be replaced there, with no restart.
 
@@ -575,7 +575,7 @@ a key made on Connect a coding agent is the better choice: it can be replaced th
 | `GM_TOKEN_GAMEMASTER` | game master | Nothing, as a rule: the game master runs in this application, each turn with a key of its own. Only a program you run yourself in that mode (a test) |
 | `GM_TOKEN_SUPPORT` | support | Nothing, as a rule: Support runs in this application. It works each problem as a ticket (the Tickets page): it changes the game only as a call of a ticket's plan, and the plan waits for a person on the Approvals page and on the ticket's own page |
 | `GM_TOKEN_QA` | qa (the Tester key) | A coding agent's automated tests. Set the test characters on the Rules page first: until then it can change nobody |
-| `GM_TOKEN_AUTHOR` | author | The Studio (the compose file does this) |
+| `GM_TOKEN_AUTHOR` | author | The Studio service (the compose file does this) |
 | `GM_TOKEN_NARRATOR` | narrator | Nothing, as a rule: a Game Master name set to words only runs with the narrator's tools in this application |
 
 Each token is its own, at least 24 characters (`openssl rand -hex 32`). A mode with no token

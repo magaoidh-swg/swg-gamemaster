@@ -349,8 +349,6 @@ export const CHRONICLE_REWARDS_MAX = 5;
 export const CHRONICLE_CHAIN_MAX = 5;
 /** A scene lives at most this long (the bridge's limit): older ones need no ending. */
 export const SCENE_LIFE_MAX_MS = 180 * 60 * 1000;
-/** A returning player's open story wakes the agent at most this often. */
-export const STORY_WAKE_GAP_MS = 30 * 60 * 1000;
 export const WORLD_ACTIONS = ["list", "place", "remove", "sync", "gcw_status"] as const;
 /** A war score category as the bridge takes it (a row of the game's gcw_score_category). */
 export const GCW_CATEGORY = /^[a-z0-9_]{3,64}$/;

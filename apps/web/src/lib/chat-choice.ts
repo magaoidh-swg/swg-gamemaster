@@ -1,10 +1,10 @@
 // The Writers' room chat's choice of model, without React: which providers it offers, what a new conversation
 // starts with, and what is kept when the provider changes. No imports, so it is tested as it is
-// (packages/web/chat-choice.test.ts). The Studio checks the same again (studio.models.picked).
+// (packages/web/chat-choice.test.ts). The Studio service checks the same again (studio.models.picked).
 
 export type Thinking = "default" | "on" | "off";
 
-/** What the chat sends with each turn, and the Studio keeps with the conversation. */
+/** What the chat sends with each turn, and the Studio service keeps with the conversation. */
 export interface ChatChoice {
   job: "chat" | "story" | "arc";
   provider: string;

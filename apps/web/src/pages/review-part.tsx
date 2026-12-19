@@ -240,7 +240,7 @@ function Draft({ p, actions, reload }: { p: Proposal; actions: boolean; reload: 
     setBusy(false);
   };
   const approve = async () => {
-    // a job's version written from the built-in text needs that text's hash, which the Studio has
+    // a job's version written from the built-in text needs that text's hash, which the Studio service has
     let base: string | undefined;
     if (p.kind === "prompt" && !p.base && p.scope.startsWith("job:")) {
       base = (await studio.prompts().catch(() => [])).find((b) => b.slot === p.scope)?.hash;

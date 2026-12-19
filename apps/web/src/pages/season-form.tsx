@@ -1,4 +1,4 @@
-// "Write a season" in the Studio (issue #191, slice 7): a theme, the months and how many arcs. The
+// "Write a season" in the Writers' room (issue #191, slice 7): a theme, the months and how many arcs. The
 // arc job drafts them, linked one after the other; a person approves and arms them afterwards. The form is a
 // dialog the Writers' room opens from its starter and from the composer's choice of what is made (#483).
 import { useId, useState } from "react";

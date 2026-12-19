@@ -2,7 +2,7 @@
 // one in the Writers' room. The panel shows its thread beside every page and the Writers' room shows it at full width.
 // A form a person has open lends it the form's tools, which run here in the page on the form's own state; the
 // Writer saves nothing and approves nothing. Which conversation it talks in is kept by the browser, never by a
-// server: the Studio stores conversations as it did. The rules are lib/writer-panel.ts.
+// server: the Studio service stores conversations as it did. The rules are lib/writer-panel.ts.
 import { AssistantRuntimeProvider, type ThreadMessageLike } from "@assistant-ui/react";
 import { useDataStreamRuntime } from "@assistant-ui/react-data-stream";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -207,7 +207,7 @@ export function WriterProvider({ children }: { children: ReactNode }) {
       } finally {
         moving.current = false;
       }
-      // what the page shows now, and its form, go with the next request: the Studio tells them, as untrusted data
+      // what the page shows now, and its form, go with the next request: the Studio service tells them, as untrusted data
       return `Opened ${move.to}.`;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -360,7 +360,7 @@ export function WriterProvider({ children }: { children: ReactNode }) {
     [begin],
   );
 
-  // The Studio's own word of itself and what can be chosen: asked when the server has it, and again whenever the
+  // The Studio service's own word of itself and what can be chosen: asked when the server has it, and again whenever the
   // panel or the Writers' room is opened, so that a model saved on the Settings page is there without a reload.
   const shown = has && (open || atStudio);
   useEffect(() => {

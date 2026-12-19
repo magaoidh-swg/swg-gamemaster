@@ -1,8 +1,8 @@
-# The studio: people and AI write the world together
+# The Writers' room: people and AI write the world together
 
 **Status: proposal, built as a first working version.** Built: content records with versions and
 approval, `canon` and `draft`, the `author` role, the React application with its Canon
-editor and Writers' room chat, and the studio service on Strands Agents
+editor and Writers' room chat, and the Studio service on Strands Agents
 ([how to run it](../stack.md), [how it fits together](../design/game-master.md)). Not built: the
 Calendar and Templates pages, checking a draft's names against the game before approval, arcs,
 and accounts for admins who may write but not approve.
@@ -49,12 +49,12 @@ flowchart TB
 
 | Part | What it does | Technology |
 |---|---|---|
-| Web application | Every page of the platform, and the studio's chat and editors | React, TypeScript, shadcn/ui (Tailwind), assistant-ui for the chat, built and run in development with Bun; served as static files |
+| Web application | Every page of the platform, and the Studio service's chat and editors | React, TypeScript, shadcn/ui (Tailwind), assistant-ui for the chat, built and run in development with Bun; served as static files |
 | Studio service | Runs the authoring agent: takes a person's message, lets the model use tools, streams the answer, saves drafts | Python, FastAPI, an agent SDK, the `assistant-stream` package to speak assistant-ui's stream format |
 | Game master service | What exists today: the MCP endpoint, the tools and their guards, the store, the data API | Node, TypeScript (unchanged) |
 | Database | Everything: stories, activity, events, and the content of section 4 | PostgreSQL (one database, both services) |
 
-**The studio's agent is one more MCP client.** It connects to `/mcp` with a role token, like any
+**The Studio service's agent is one more MCP client.** It connects to `/mcp` with a role token, like any
 other agent, and that is how it looks things up in the game: creature names, relics, places, who
 is online, the war standing. Nothing about the game is implemented twice, the guards apply to it
 as to everyone, and its calls appear in the activity log with its role.
@@ -73,7 +73,7 @@ as to everyone, and its calls appear in the activity log with its role.
 
 **Which agent SDK:** Strands Agents is the one in use, because Anthropic, OpenAI and a local
 Ollama are all first-party providers in it, and the owner's models are on the first and the last.
-The agent sits behind one small interface in the studio, so the choice can be revisited. Both
+The agent sits behind one small interface in the Studio service, so the choice can be revisited. Both
 candidates fit the design, because both take a streamable-HTTP MCP server as a tool source:
 
 | | OpenAI Agents SDK | Strands Agents |
@@ -181,14 +181,14 @@ The platform's pages, rebuilt in React, plus:
    the rule. Content can be written by hand through the API. The in-game AI starts using it.
 2. **The React application.** The platform's existing pages in React, shadcn and Bun, with Canon
    and Templates editors. The plain pages are removed.
-3. **The studio service and the chat.** FastAPI, the agent SDK, the author role, assistant-ui.
+3. **The Studio service and the chat.** FastAPI, the agent SDK, the author role, assistant-ui.
 4. **Calendar and arcs.** Dates, phases, the living-world proposal's director on top.
 
 Step 1 does not depend on any decision below.
 
 ## 9. Open questions
 
-- **Which model** for the studio in the long run. A local model works and costs nothing; a larger
+- **Which model** for the Studio service in the long run. A local model works and costs nothing; a larger
   hosted model writes better.
 - **Who may approve.** One operator today. Admins who can draft but not approve would need
   accounts and roles in the web application.
