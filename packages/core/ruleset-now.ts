@@ -40,7 +40,22 @@ export interface RulesetSettings {
 
 const storeOf = (settings: RulesetSettings): Promise<Store> => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
 
+const SESSION_RULESET_KEY = "conversation.ruleset";
+
 const configOf = (settings: RulesetSettings): RulesetConfig => ({ ...(settings.ruleset ? { ruleset: settings.ruleset } : {}), ...(settings.rules ? { rules: settings.rules } : {}) });
+
+const sessionRuleset = (ruleset: RulesetNow["ruleset"], switches: RulesetNow["switches"]): string =>
+  JSON.stringify([ruleset, ...SWITCH_IDS.map((id) => switches[id])]);
+
+/** Reconcile kept conversations before the runner or tell intake starts. */
+export async function reconcileSessionRuleset(store: Store, settings: RulesetSettings): Promise<void> {
+  await store.saveRules((saved) => {
+    const { ruleset, switches } = rulesetFrom(saved, configOf(settings));
+    const value = sessionRuleset(ruleset, switches);
+    const changed = saved[SESSION_RULESET_KEY]?.value !== value;
+    return { writes: changed ? [[SESSION_RULESET_KEY, value]] : [], changed, result: undefined };
+  }, "service", new Date().toISOString());
+}
 
 /** The ruleset as it stands now. When the store cannot be read, the strictest stands: Official. */
 export async function rulesetNow(settings: RulesetSettings): Promise<RulesetNow> {
@@ -133,8 +148,9 @@ export async function saveRuleset(settings: RulesetSettings, change: RulesetChan
   const line = await s.saveRules((saved) => {
     const before = rulesetFrom(saved, configOf(settings));
     const plan = planRuleset(before, change, configOf(settings));
-    const changed = plan.ruleset !== before.ruleset || SWITCH_IDS.some((id) => plan.after[id] !== before.switches[id]);
-    return { writes: plan.writes, changed, result: changeLine(before, plan) };
+    const value = sessionRuleset(plan.ruleset, plan.after);
+    const changed = value !== sessionRuleset(before.ruleset, before.switches);
+    return { writes: [...plan.writes, [SESSION_RULESET_KEY, value]], changed, result: changeLine(before, plan) };
   }, by, now);
   await s.recordCall({ ts: now, role: by, client: "web", tool: "ruleset", args: JSON.stringify(change), result: line, isError: false, ms: 0 });
   return { view: await rulesetView(settings, notes), line };

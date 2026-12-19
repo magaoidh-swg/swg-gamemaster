@@ -14,6 +14,7 @@ import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "
 import { asCaller, asPerson, asService } from "../../packages/core/approvals.ts";
 import { creditValue, givenTotals, rewardTable } from "../../packages/core/budget.ts";
 import { openStore, sharedStore, type Store } from "../../packages/core/store.ts";
+import { sessionIdOf } from "../../packages/core/sessions.ts";
 import { setNewsModel } from "../../packages/core/news.ts";
 import { checkContent } from "../../packages/core/content.ts";
 import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
@@ -30,7 +31,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createAgents, externalAgents } from "../../packages/core/agents.ts";
 import { tellRules } from "../../packages/core/route.ts";
-import { rulesetNow, saveRuleset } from "../../packages/core/ruleset-now.ts";
+import { reconcileSessionRuleset, rulesetNow, saveRuleset } from "../../packages/core/ruleset-now.ts";
 import { MCP_PATH, serveHttp } from "../../packages/core/mcp.ts";
 import { HONEST_LINE, limitsOf, PROMPT_HEADING, SERVICE_HEADING, TURN_HEADING } from "../../packages/core/turns.ts";
 import { onlyLooks } from "./changes.ts";
@@ -5812,10 +5813,11 @@ describe("approvals: a risky action waits for a person", () => {
      * the agents, and /mcp and /runner over HTTP. The test plays the runner: it claims a turn, calls
      * the tools with the turn's token as the model would, and reports the end.
      */
-    async function inside(o: { limits?: Record<string, number>; online?: string[]; admins?: string[]; game?: Record<string, unknown> } = {}) {
+    async function inside(o: { limits?: Record<string, number>; online?: string[]; admins?: string[]; game?: Record<string, unknown>; file?: string; inbox?: { bytes: Buffer } } = {}) {
       // the made-up game opens no window here (more.noWindow): a ticket's question goes by tell, unless a test says
-      const s = await service(undefined, { noWindow: true, ...o.game }, o.online);
+      const s = await service(o.file, { noWindow: true, ...o.game }, o.online);
       const store = s.store;
+      await reconcileSessionRuleset(store, s.settings);
       const agents = createAgents({ store: async () => store, role: (n) => MODES.some((r) => r.name === n) });
       await agents.define();
       const told: string[] = [];
@@ -5843,14 +5845,14 @@ describe("approvals: a risky action waits for a person", () => {
       // who is on the team (#510): the game's admin table, as main.ts asks it through inspect; never the told name's access
       s.context.team = async (player) => admins.includes(player);
       // The game's chat server: lines in the inbox file, read by the service's own intake.
-      let inbox = Buffer.alloc(0);
+      const inbox = o.inbox ?? { bytes: Buffer.alloc(0) };
       const intake = createTellIntake({
         settings: { ...s.settings, tellIntake: "on", agentChatName: "Support" },
         store: async () => store,
         exec: async (cmd) => {
           const offset = Number(cmd[5]);
-          const body = offset < inbox.length ? inbox.subarray(offset, offset + Number(cmd[6])) : Buffer.alloc(0);
-          return { code: 0, stdout: `SIZE ${inbox.length} 7\n${body.toString("utf8")}`, stderr: "" };
+          const body = inbox.bytes.subarray(offset, offset + Number(cmd[6]));
+          return { code: 0, stdout: `SIZE ${inbox.bytes.length} 7\n${body.toString("utf8")}`, stderr: "" };
         },
         inspect: async (who) => `level=34 god=false admin=${admins.includes(who)}`,
         sendTell: async (to, text, _signal, from) => void told.push(`${from ?? "Support"} -> ${to}: ${text}`),
@@ -5860,7 +5862,7 @@ describe("approvals: a risky action waits for a person", () => {
       });
       await intake.round();
       const tell = async (from: string, text: string, to = "Support") => {
-        inbox = Buffer.concat([inbox, Buffer.from(`${JSON.stringify({ ts: new Date().toISOString(), type: "tell", from, to, text })}\n`)]);
+        inbox.bytes = Buffer.concat([inbox.bytes, Buffer.from(`${JSON.stringify({ ts: new Date().toISOString(), type: "tell", from, to, text })}\n`)]);
         return intake.round();
       };
       // The review job's runs (#144, slice 7), as main.ts puts them together: the Studio claims one, and its token opens the reviewer's tools.
@@ -5939,7 +5941,8 @@ describe("approvals: a risky action waits for a person", () => {
       const old = (await claim())!;
       expect(old.parts.turn).toContain("ruleset (Official)");
       expect((await blob(old.session.id, old.session.agent, put)).status).toBe(204);
-      expect((await blob("support.tobin", "support", put)).status).toBe(204);
+      const supportSession = sessionIdOf("Support", "Tobin", await store.sessionRulesRevision());
+      expect((await blob(supportSession, "support", put)).status).toBe(204);
       await saveRuleset(settings, { ruleset: "official" }, "operator", time);
       expect(await store.sessions({})).toHaveLength(2);
 
@@ -5965,6 +5968,35 @@ describe("approvals: a risky action waits for a person", () => {
       await saveRuleset(settings, { switches: { forSelf: "nobody" } }, "operator", time);
       expect(await store.sessions({})).toEqual([]);
       expect((await blob(custom.session.id, custom.session.agent)).status).toBe(404);
+    });
+
+    it.each([
+      { label: "changed profile", before: { ruleset: "official" }, after: { ruleset: "personal" }, profile: "Personal", fresh: true },
+      { label: "unchanged profile", before: { ruleset: "official" }, after: { ruleset: "official" }, profile: "Official", fresh: false },
+      { label: "changed Custom switch", before: { ruleset: "custom", rules: { forSelf: "nobody" } }, after: { ruleset: "custom", rules: { forSelf: "everyone" } }, profile: "Custom", fresh: true },
+    ])("a restart with $label in configuration handles the kept conversation (#605)", async ({ before, after, profile, fresh }) => {
+      const file = join(mkdtempSync(join(tmpdir(), "gm-rules-restart-")), "store.db");
+      const inbox = { bytes: Buffer.alloc(0) };
+      const first = await inside({ file, inbox, game: before });
+      await first.publicGm();
+      expect(await first.tell("Kira", "Can you help?", "Holocron")).toBe(1);
+      const old = (await first.claim())!;
+      const key = (turn: ClaimedTurn) => `session/${turn.session.id}/scopes/agent/${turn.session.agent}/snapshots/snapshot_latest.json`;
+      const data = '{"data":{"messages":[{"role":"user","content":[{"text":"Can you help?"}]}]}}';
+      const put = await fetch(`${first.base}/runner/sessions/blob?key=${encodeURIComponent(key(old))}`, {
+        method: "PUT", body: data, headers: { authorization: `Bearer ${SECRET}` },
+      });
+      expect(put.status).toBe(204);
+      expect(await first.store.getSessionBlob(key(old))).toBe(data);
+      await first.end(old.n, { state: "done", reply: "Hello." });
+
+      const restarted = await inside({ file, inbox, game: after });
+      expect(await restarted.tell("Kira", "Can you help now?", "Holocron")).toBe(1);
+      const next = (await restarted.claim())!;
+      expect(next.parts.turn).toContain(`ruleset (${profile})`);
+      expect(next.session.id === old.session.id).toBe(!fresh);
+      expect(await restarted.store.getSessionBlob(key(next))).toBe(fresh ? undefined : data);
+      expect(await restarted.store.getSessionBlob(key(old))).toBe(fresh ? undefined : data);
     });
 
     it.each(["testing", "personal"])("under %s, a protected character's own heal, grant and story start run through its turn token (#511)", async (ruleset) => {
@@ -6109,7 +6141,7 @@ describe("approvals: a risky action waits for a person", () => {
       expect(await tell("Kira", "I lost the datapad for the Legacy quest when I died.")).toBe(1);
       expect((await store.tells())[0]).toMatchObject({ from: "kira", decision: "routed", note: "to Support (support), answered here" });
       const first = await claim();
-      expect(first).toMatchObject({ n: 1, name: "Support", mode: "support", player: "kira", text: "I lost the datapad for the Legacy quest when I died.", session: { id: "support.kira", agent: "support", keepTurns: 6, summariseAfter: 12, returning: false }, agent: "Support", limits: { calls: 25, seconds: 180 } });
+      expect(first).toMatchObject({ n: 1, name: "Support", mode: "support", player: "kira", text: "I lost the datapad for the Legacy quest when I died.", session: { id: sessionIdOf("Support", "Kira", await store.sessionRulesRevision()), agent: "support", keepTurns: 6, summariseAfter: 12, returning: false }, agent: "Support", limits: { calls: 25, seconds: 180 } });
       expect(first?.token).toMatch(/^swgt_/);
       // the fixed part first (the service's rules, the prompt), then this turn's own (who asked, where they stand), #286
       expect(first?.system).toMatch(/^THE SERVICE'S RULES [^\n]*\nYou are connected in the support role/);
@@ -6163,7 +6195,7 @@ describe("approvals: a risky action waits for a person", () => {
       await tell("kira", "Any news about my datapad?");
       const second = (await claim()) as ClaimedTurn;
       // the same conversation: the runner reads it from its Strands session (#217)
-      expect(second.session).toEqual({ id: "support.kira", agent: "support", keepTurns: 6, summariseAfter: 12, returning: false });
+      expect(second.session).toEqual({ id: first?.session.id, agent: "support", keepTurns: 6, summariseAfter: 12, returning: false });
       const two = await connect(second);
       expect(await two.call("ticket", { action: "act", ticket: 1 })).toMatch(/^ticket 1: call 1 of 1 ran: grant player=kira/);
       expect(sent("grant").map((c) => c.params)).toMatchObject([{ player: "kira", name: "item_quest_datapad" }]);
@@ -6760,7 +6792,10 @@ describe("approvals: a risky action waits for a person", () => {
 
     it("a player's conversation (#217): the Studio's Strands storage keeps its bytes here with its key, and a name's days forget it", async () => {
       const { base, store, desk } = await inside();
-      const KEY = "session/support.kira/scopes/agent/support/snapshots/snapshot_latest.json";
+      const revision = await store.sessionRulesRevision();
+      const kira = sessionIdOf("Support", "Kira", revision);
+      const tobin = sessionIdOf("Support", "Tobin", revision);
+      const KEY = `session/${kira}/scopes/agent/support/snapshots/snapshot_latest.json`;
       const blob = (q: string, init: RequestInit = {}, key = SECRET) => fetch(`${base}/runner/sessions/blob?${q}`, { ...init, headers: { authorization: `Bearer ${key}` } });
       const k = `key=${encodeURIComponent(KEY)}`;
       expect((await blob(k, {}, "a-guess-of-a-key-that-is-long-enough")).status).toBe(401);
@@ -6769,8 +6804,8 @@ describe("approvals: a risky action waits for a person", () => {
       const got = await blob(k);
       expect(got.status).toBe(200);
       expect(await got.text()).toBe('{"data":{"messages":[]},"note":"é"}');
-      expect(await (await blob(`prefix=${encodeURIComponent("session/support.kira/")}`)).json()).toEqual({ keys: [KEY] });
-      expect(await store.sessions({ player: "kira" })).toMatchObject([{ session: "support.kira", name: "support", player: "kira", agent: "support" }]);
+      expect(await (await blob(`prefix=${encodeURIComponent(`session/${kira}/`)}`)).json()).toEqual({ keys: [KEY] });
+      expect(await store.sessions({ player: "kira" })).toMatchObject([{ session: kira, name: "support", player: "kira", agent: "support" }]);
       // only the service's own keys, and not too large
       expect((await blob(`key=${encodeURIComponent("context/support.kira/x")}`, { method: "PUT", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(400);
       expect((await blob(`key=${encodeURIComponent("session/../x/y")}`)).status).toBe(400);
@@ -6780,7 +6815,7 @@ describe("approvals: a risky action waits for a person", () => {
       expect(await (await blob(k)).text()).toBe('{"data":{"messages":[]},"note":"é"}');
       // a conversation nobody used for the name's days is forgotten by the sweep; a fresh one stays
       await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Support here.", answers: true, limits: limitsOf({ keepDays: 3 }) }, "operator", new Date().toISOString());
-      await store.putSessionBlob({ key: "session/support.tobin/scopes/agent/support/snapshots/snapshot_latest.json", session: "support.tobin", name: "support", player: "tobin", agent: "support", data: "{}" }, new Date(Date.now() - 4 * 86_400_000).toISOString());
+      await store.putSessionBlob({ key: `session/${tobin}/scopes/agent/support/snapshots/snapshot_latest.json`, session: tobin, name: "support", player: "tobin", agent: "support", data: "{}" }, new Date(Date.now() - 4 * 86_400_000).toISOString());
       await desk.sweep();
       expect((await store.sessions({})).map((r) => r.player)).toEqual(["kira"]);
       expect((await blob(k, { method: "DELETE", headers: { "content-type": "application/json" } })).status).toBe(204);
@@ -6790,10 +6825,11 @@ describe("approvals: a risky action waits for a person", () => {
     it("a kept conversation (#217): the claim names the session and the window; a player back after the name's hours is returning and greeted again", async () => {
       const { tell, claim, end, store, told } = await inside();
       const greeted = () => told.filter((x) => x === "Support -> kira: Support here.").length;
-      const keep = (updated: string) => store.putSessionBlob({ key: "session/support.kira/scopes/agent/support/snapshots/snapshot_latest.json", session: "support.kira", name: "support", player: "kira", agent: "support", data: "{}" }, updated);
+      const session = sessionIdOf("Support", "Kira", await store.sessionRulesRevision());
+      const keep = (updated: string) => store.putSessionBlob({ key: `session/${session}/scopes/agent/support/snapshots/snapshot_latest.json`, session, name: "support", player: "kira", agent: "support", data: "{}" }, updated);
       await tell("Kira", "Hello.");
       const one = (await claim()) as ClaimedTurn;
-      expect(one.session).toEqual({ id: "support.kira", agent: "support", keepTurns: 6, summariseAfter: 12, returning: false });
+      expect(one.session).toEqual({ id: session, agent: "support", keepTurns: 6, summariseAfter: 12, returning: false });
       expect(greeted()).toBe(1);
       await end(one.n, { state: "done", reply: "Hello, kira." });
       // the runner kept the conversation a minute ago: the next turn is the same conversation, and nobody is greeted
@@ -6813,7 +6849,7 @@ describe("approvals: a risky action waits for a person", () => {
       // the name's own window, from the Agents page; 0 hours: never returning
       await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Support here.", answers: true, limits: limitsOf({ keepTurns: 2, summariseAfter: 4, idleHours: 0 }) }, "operator", new Date().toISOString());
       await tell("Kira", "Again.");
-      expect(((await claim()) as ClaimedTurn).session).toEqual({ id: "support.kira", agent: "support", keepTurns: 2, summariseAfter: 4, returning: false });
+      expect(((await claim()) as ClaimedTurn).session).toEqual({ id: session, agent: "support", keepTurns: 2, summariseAfter: 4, returning: false });
     });
 
     it("notes about a player (#217): a turn keeps them for its asker and its name only, and the next turn of that name is given them", async () => {

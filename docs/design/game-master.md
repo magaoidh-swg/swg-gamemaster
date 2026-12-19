@@ -153,7 +153,8 @@ The profiles are by the kind of server, and each switch is decided by who a call
   in #426 and #511: a server where nothing is at stake). Everything given is still recorded and can be
   undone.
 - **Testing**: a test server. Every player may ask for themselves, with no caps; a request that touches
-  another player, or everyone, is the team's alone. The Developer key changes test characters only.
+  another player or everyone requires game admin status. A tell name's character list grants access
+  to that name. The Developer key changes test characters only.
 - **Custom**: each switch chosen.
 
 | Switch | Official | Personal | Testing |
@@ -4789,7 +4790,7 @@ flowchart LR
 
 | Question | Answer |
 |---|---|
-| What survives a restart? | Every kept conversation: rows of the store. A turn that was running is not in it (Strands writes after each invocation). The Studio service keeps nothing between turns |
+| What survives a restart? | Kept conversations survive while the effective rules profile and switches stay the same. The service checks them at startup. Strands writes snapshots after each invocation, so a turn still running at shutdown is absent. The Studio service keeps nothing between turns |
 | A name's prompt or model changes? | The next turn has the new prompt over the same conversation. Another model reads it as it is; "Forget its conversations" on the Agents page starts every one afresh |
 | The rules profile or one of its switches changes? | The service ends all kept in-game conversations. The next turn starts fresh under the new rules. A runner still finishing a turn under the previous rules cannot restore its snapshot |
 | What is kept, and how large? | The snapshot: messages (the player's words, the answers, each call and its result), the summary, the agent's state, and the system prompt of the last turn because Strands keeps it. At most 2 MB, refused above |
