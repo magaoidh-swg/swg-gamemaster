@@ -3,12 +3,12 @@
 // 1. The third-party skills pinned in scripts/agent-skills.json, fetched at their commit and
 //    copied into .agents/skills/ (Codex and the harnesses that read it) and .claude/skills/
 //    (Claude Code). Git ignores them: every clone fetches the pinned version.
-// 2. The shared SWG agent skills (magaoidh-swg/swg-agent-skills): installed with the `claude`
-//    and `codex` command lines when they are on the PATH. Claude Code is also offered them by
-//    .claude/settings.json.
+// 2. The shared SWG agent skills (magaoidh-swg/swg-agent-skills), installed from the release
+//    pinned in swg-agent-skills.lock.json by tools/install-skills.mjs (apply, then check). Git
+//    ignores what it writes. No harness plugin is installed: one route per skill.
 //
 // The documentation servers need no step: .mcp.json and .codex/config.toml declare them.
-// Flags: --no-plugins skips step 2. Run it again to update; it replaces what it copied.
+// Flags: --no-shared skips step 2. Run it again to update; it replaces what it copied.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -17,9 +17,9 @@ const ROOT = join(import.meta.dirname, "..");
 const LIST = JSON.parse(readFileSync(join(ROOT, "scripts/agent-skills.json"), "utf8"));
 const CACHE = join(ROOT, ".agents/.cache");
 const TARGETS = [".agents/skills", ".claude/skills"];
-const noPlugins = process.argv.includes("--no-plugins");
+const noShared = process.argv.includes("--no-shared");
 
-// On Windows a command line such as codex may be a .cmd, which only a shell starts. Every argument
+// On Windows a command line may be a .cmd, which only a shell starts. Every argument
 // here is fixed text of this script or of agent-skills.json, so one command line is safe.
 const WINDOWS = process.platform === "win32";
 const spawn = (command, args, options) => (WINDOWS ? spawnSync([command, ...args].join(" "), { ...options, shell: true }) : spawnSync(command, args, options));
@@ -29,8 +29,6 @@ function run(command, args, cwd = ROOT) {
   if (done.status !== 0) throw new Error(`${command} ${args.join(" ")}: ${(done.stderr || done.stdout || String(done.error ?? "")).trim()}`);
   return done.stdout.trim();
 }
-
-const onPath = (command) => spawn(command, ["--version"], { stdio: "ignore" }).status === 0;
 
 /** The pinned commit of a source, with only the skills' folders checked out. */
 function fetchSource({ repo, commit, skills }) {
@@ -62,19 +60,12 @@ for (const source of LIST.sources) {
   }
 }
 
-if (noPlugins) {
-  console.log("plugins: skipped (--no-plugins)");
+if (noShared) {
+  console.log("shared skills: skipped (--no-shared)");
 } else {
-  const { marketplace, name, install } = LIST.plugins;
-  if (onPath("claude")) {
-    // Adding a marketplace that is already known fails; that is fine.
-    spawn("claude", ["plugin", "marketplace", "add", marketplace], { cwd: ROOT, stdio: "ignore" });
-    for (const plugin of install) run("claude", ["plugin", "install", `${plugin}@${name}`, "--scope", "local"]);
-    console.log(`claude: ${install.map((p) => `${p}@${name}`).join(", ")} installed for this clone`);
-  } else console.log(`claude: not on the PATH. Claude Code offers ${name} when you trust this folder (.claude/settings.json)`);
-  if (onPath("codex")) {
-    spawn("codex", ["plugin", "marketplace", "add", marketplace], { cwd: ROOT, stdio: "ignore" });
-    for (const plugin of install) run("codex", ["plugin", "add", `${plugin}@${name}`]);
-    console.log(`codex: ${install.map((p) => `${p}@${name}`).join(", ")} added`);
-  } else console.log(`codex: not on the PATH. Add the plugins with: codex plugin marketplace add ${marketplace}`);
+  // node, not bun: the installer is tested with Node. Its arguments are fixed text of this script.
+  for (const mode of ["apply", "check"]) {
+    const done = spawn("node", ["tools/install-skills.mjs", mode, "--lock", "swg-agent-skills.lock.json"], { cwd: ROOT, stdio: "inherit" });
+    if (done.status !== 0) throw new Error(`tools/install-skills.mjs ${mode} failed`);
+  }
 }

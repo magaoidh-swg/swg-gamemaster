@@ -15,10 +15,5 @@
       "docs": "https://docs.docker.com/ai/skills/",
       "skills": ["skills/docker-build-strategies", "skills/docker-compose-patterns", "skills/docker-destructive-guardrails"]
     }
-  ],
-  "plugins": {
-    "marketplace": "magaoidh-swg/swg-agent-skills",
-    "name": "swg-agent-skills",
-    "install": ["swg-source", "core3"]
-  }
+  ]
 }
