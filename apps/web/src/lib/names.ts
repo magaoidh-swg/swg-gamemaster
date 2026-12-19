@@ -213,7 +213,7 @@ export function nameLimitLines(
 
 /**
  * Why a name's cents limits cannot be applied (#288): the model that answers players here has no price in
- * the Studio's list, so the runner refuses every turn of the name before it starts. Undefined: they hold, or
+ * the Studio service's list, so the runner refuses every turn of the name before it starts. Undefined: they hold, or
  * there is no cents limit, or the model is not known.
  */
 export function unpricedLimitText(limits: { cost?: number; dayCost?: number }, model: { provider: string; model: string; priced?: boolean } | undefined): string | undefined {

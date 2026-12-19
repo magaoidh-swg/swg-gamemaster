@@ -72,7 +72,7 @@ companion.
 |---|---|---|
 | Showrunner: owns the world, has the last word | The owner | Right, but the last word is F1's boolean |
 | Head writer, story editor: approves what is canon | A person in the web application | Right |
-| Staff writer: writes drafts to the room's bible | `author` (the Studio) | Right |
+| Staff writer: writes drafts to the room's bible | `author` (the Studio service) | Right |
 | Director: turns a script into what is shot | `director` | Holds `arc` and `world` too: it can move the whole server's story with nobody asked |
 | Stage manager, actors | `stage`; a character that answers | Right, and the actor having no tools is the best decision in the system |
 | Script supervisor: continuity | The check of a story against the game | Exists for playable stories only (F6) |

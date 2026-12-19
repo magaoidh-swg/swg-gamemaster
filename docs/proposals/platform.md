@@ -72,7 +72,7 @@ flowchart TB
 |---|---|---|
 | `http://swg-gamemaster.local/` | The web application | People |
 | `http://swg-gamemaster.local/api/…` | JSON for the web application; a live stream of events | The web application |
-| `http://swg-gamemaster.local/studio/…` | The studio service: chat with the authoring agent, drafts ([studio.md](studio.md)) | The web application |
+| `http://swg-gamemaster.local/studio/…` | The Studio service: chat with the authoring agent, drafts ([studio.md](studio.md)) | The web application |
 | `http://swg-gamemaster.local/mcp` | The MCP endpoint for the default game server | Agents |
 | `http://swg-gamemaster.local/mcp/<world>` | The MCP endpoint for a named game server, when the platform looks after more than one | Agents |
 

@@ -20,11 +20,11 @@ the owner to choose from.
 1. **The boundaries that matter are held by the service, with three exceptions.** Tools, argument
    values, "acts on the asker only", ticket-only changes, approvals, budgets and who may bind which
    mode to which name are code (`packages/core/roles.ts`, `route.ts`, `approvals.ts`,
-   `budget.ts`). The exceptions: a turn's **tokens and cost** are held by the runner in the Studio,
+   `budget.ts`). The exceptions: a turn's **tokens and cost** are held by the runner in the Studio service,
    which reports its own spend (`apps/studio/src/studio/runner.py`); the **web application** has no
    sign-in on the live server, so every control in it, including making a Developer key, is open
    to anyone who reaches the port (#277); and **one secret**, the author mode's token, is at once an
-   MCP key, the runner's key to claim every turn, and the Studio's service key.
+   MCP key, the runner's key to claim every turn, and the Studio service's service key.
 2. **The persona names fit players better than they fit owners.** A player meets one name for
    stories and one for problems, and "GM" is the team's name, which is what players expect a GM to
    be. The confusing part is on the pages: the mode called "game master" is the storyteller, the
@@ -67,13 +67,13 @@ level).
 | **Support** | SWG Source | A player's problem, as a ticket: verify by reading, plan, a person approves, act, ask, close | Everyone, through a name | A tell; a person's decision on its plan (`decided`); a `/report` opens a ticket (no turn) | Reading; `tell`; under `autonomous` (if a person chooses it) a plan whose every call is on its list, 3 a player and 30 a name in a day | Every change, as a plan approved as a whole (policy `all`). Never credits, skills, experience, buffs: refused whatever is approved | 20: reads, `ticket`, `notes`, `quest`, `chronicle advance`, `player` (heal, revive, warp, unfreeze, waypoint), `grant` (one quest item the game's quest tables name) | Built-in, versions and lessons on the Prompts and Memory pages | Session, notes about the player, tickets |
 | **Game master** | SWG Source | Story: quests, scenes, a player's part of an arc | Everyone, through a name (the live server does this); its turns are also started by the game | A tell; a scene's actors sensing a player; its quest finished or a prop found; a player with an open story back; an answer in a window it opened; a decision | Quests with a reward inside the table and the budgets, scenes, narration, waypoints; under `autonomous`, `world place` inside a running phase, 3 a day | A protected character, a reward over the table or a budget, an arc's start or cancel, a world change, a headline, the login message (policy `risky`) | 26: story, arc, world, chronicle, prop, scene, actor, narrate, ask, waypoint only of `player`, resources, reads | Built-in, versions, lessons | Session, notes, stories and their notes, arcs |
 | **Staff** | Both | The team asking for themselves: move me, heal me, give me, spawn around me | The team only: a name for `staff` (admins, with a lowest level) or a list; never for everyone (`forStaff`) | A tell (both engines), a mail (Core3), a decision | Anything on the asker inside the caps and budgets | A gift over the table, a cap or a budget; anything for a protected character | 22 on SWG Source (player, grant, spawn, collection, badge, faction, quest, lots, reads); 10 typed tools on Core3 (inspect, player, grant, spawn, reads), Lua written by the service | Built-in, versions, lessons | Session, notes |
-| **Author** | SWG Source | Writing the world as drafts | The team, through a name (Writer); the Writers' room chat, story, arc and season jobs for whoever uses the web application | A tell to Writer; a message in the Writers' room chat; Write a story, an arc, a season | Drafts | Everything reaches the game only after a person approves a draft on the Canon page | 14: canon, draft, story (keeping actions), arc (list, read, roadmap), catalog, find, read, resources | Built-in; the Studio adds its own job prompts (`apps/studio/src/studio/prompts.py`) | Studio conversations (Writers' room chat), session (Writer) |
+| **Author** | SWG Source | Writing the world as drafts | The team, through a name (Writer); the Writers' room chat, story, arc and season jobs for whoever uses the web application | A tell to Writer; a message in the Writers' room chat; Write a story, an arc, a season | Drafts | Everything reaches the game only after a person approves a draft on the Canon page | 14: canon, draft, story (keeping actions), arc (list, read, roadmap), catalog, find, read, resources | Built-in; the Studio service adds its own job prompts (`apps/studio/src/studio/prompts.py`) | Studio conversations (Writers' room chat), session (Writer) |
 | **Narrator** | SWG Source | Recaps, letters, "where was I" | Everyone, through a name (none is bound on the live server) | A tell | Words: `narrate` (a line, a comm call, a mail) | Nothing it holds changes the game | 15 | Built-in, versions, lessons | Session, notes, stories (read) |
 | **Reviewer** | SWG Source | Reads feedback and drafts lessons, prompt versions and issue texts | Nobody in game. A person clicks Review, or the weekly review (off) | The Feedback page, or the weekly schedule | Drafts | Every draft is approved on the Feedback page | 7: guide, news, feedback, proposal, canon, ticket and story (read) | Built-in | Feedback rows |
 | **A character's voice** | SWG Source | One spoken line of a placed character or a scene's actor | Every player near the character | A player speaking to it (the game's event) | One line | Nothing: no tools, no token | None | The character's canon entry | None |
 | **Operator** | Both | A person in the web application | Whoever reaches the web application (no sign-in on the live server) | A click | Every tool but `eval`, `qatool`, `restart`; a person's own call never waits | Nothing | All but three | None | None |
 
-The Studio's jobs, for completeness: Writers' room chat, Writing a story, Writing an arc and Write a season
+The Studio service's jobs, for completeness: Writers' room chat, Writing a story, Writing an arc and Write a season
 run the author mode; Reviewing feedback the reviewer mode; Answering a player in game every name
 answered here; A character answering a player the voice; Writing the news a headline (no tools)
 (`JOBS` in `apps/studio/src/studio/models.py`).
@@ -261,9 +261,9 @@ flowchart LR
 | Start | Who writes the turn | Mode and token | Its answer goes to |
 |---|---|---|---|
 | A tell to a name answered here | The intake, after routing | The name's mode; a token made for the turn, naming the asker | The player, as tells from the name |
-| A game event (scene, quest, story, answer) | The intake, through `wake` (`packages/core/desk.ts`) in the player's lane, inside `eventsPerDay` and the day's tokens and cents | The game master's (or the asking turn's) | Nobody: kept on the Turns page (a `scene`, `quest` or `story` turn is quiet), or the player when it answers a turn that was not |
+| A game event (scene, quest, answer) | The intake, through `wake` (`packages/core/desk.ts`) in the player's lane, inside `eventsPerDay` and the day's tokens and cents | The game master's (or the asking turn's) | Nobody: kept on the Turns page (a `scene` or `quest` turn is quiet), or the player when it answers a turn that was not |
 | A person's decision on a call or plan a turn asked for | The data API, as kind `decided` in that turn's lane | The asking turn's mode and player | The player, with the outcome |
-| The Writers' room chat, Write a story, an arc, a season | No turn: the Studio's own agent | The author mode, with the author token from the configuration (acts on nobody) | The person in the browser; drafts on the Canon page |
+| The Writers' room chat, Write a story, an arc, a season | No turn: the Studio service's own agent | The author mode, with the author token from the configuration (acts on nobody) | The person in the browser; drafts on the Canon page |
 | Review (a click, or weekly) | The data API (`POST /api/reviews`), one at a time | The reviewer, with a review token | Drafts on the Feedback page |
 | A character spoken to | The service, on the game's event | None: words only | The character's line in game |
 
@@ -275,7 +275,7 @@ sequenceDiagram
     participant G as Game
     participant S as Game master service
     participant D as Store
-    participant R as Runner in the Studio
+    participant R as Runner in the Studio service
     participant M as Model
     P->>G: /tell Support my item is gone
     G->>G: chat server appends the tell to the inbox file
@@ -319,7 +319,7 @@ sequenceDiagram
 
 | What stops | During a turn | Afterwards |
 |---|---|---|
-| **The Studio** (runner, chat, review, voice, news) | The loop dies. Calls already made stay made. The turn stays `running` until its token's time plus 30 s, then the service ends it as `timed_out` and tells the player "That took me too long". ([agents-inside.md](agents-inside.md) section 5.7 says `interrupted`; the code says `timed_out`, `packages/core/desk.ts`) | Queued turns wait (up to ten minutes). The session of the cut turn may lack that turn's messages: Strands writes it after each invocation (*unverified* for a cancelled one). No voices and no news rewrites while it is down |
+| **The Studio service** (runner, chat, review, voice, news) | The loop dies. Calls already made stay made. The turn stays `running` until its token's time plus 30 s, then the service ends it as `timed_out` and tells the player "That took me too long". ([agents-inside.md](agents-inside.md) section 5.7 says `interrupted`; the code says `timed_out`, `packages/core/desk.ts`) | Queued turns wait (up to ten minutes). The session of the cut turn may lack that turn's messages: Strands writes it after each invocation (*unverified* for a cancelled one). No voices and no news rewrites while it is down |
 | **The game master service** | The runner's next MCP call fails. At the service's start, every `running` turn is ended as `interrupted` and its player told; the runner's late end report is refused | Tells written meanwhile are in the inbox file and are read from the saved place. Approvals, budgets, sessions, notes and names are rows |
 | **The store** (PostgreSQL) | Every call that records fails; the turn fails | Nothing is lost that was written; the intake resumes from its saved place |
 | **The web application** | Nothing | Pages come back |
@@ -339,7 +339,7 @@ What is persisted where, in one table:
 | Notes, lessons, prompt versions, feedback, proposals | Store | Yes |
 | Approvals, gifts, budgets, the journal | Store | Yes |
 | Names, modes' settings, agents (key hashes only) | Store | Yes |
-| Model settings, provider keys (encrypted), model-use rows | Store, the Studio's schema | Yes |
+| Model settings, provider keys (encrypted), model-use rows | Store, the Studio service's schema | Yes |
 | A turn's token | Store (hash), dies with the turn | Dead after any restart |
 | What the model thought | Nowhere | |
 
@@ -378,7 +378,7 @@ own.
 ### 4.1 Keys and providers
 
 - **Model keys** are entered on the Settings page, kept encrypted in the stack's database, decrypted
-  by the Studio to call the provider. Providers: Anthropic, OpenAI, xAI, any OpenAI-compatible server
+  by the Studio service to call the provider. Providers: Anthropic, OpenAI, xAI, any OpenAI-compatible server
   (an address and maybe a key), Ollama. A subscription cannot sign in in place of a key
   ([subscription-sign-in.md](subscription-sign-in.md)).
 - **Connection keys** for MCP: the server's configuration (`SWG_MCP_TOKEN` for the developer,
@@ -386,7 +386,7 @@ own.
 - **The author token** (`SWG_MCP_TOKEN_AUTHOR`) is three things at once: the author mode's MCP key
   (the Writers' room chat), the runner's key to `/runner` (claim any turn and receive its token, read and
   delete any player's kept conversation, end a turn with a reply of its choosing), and the key the
-  service uses for the Studio's own service routes (voice, news, scenario turns).
+  service uses for the Studio service's own service routes (voice, news, scenario turns).
 
 ### 4.2 Every control, and what "no sign-in" means for it
 
@@ -433,7 +433,7 @@ Agents run inside, but `/mcp` is open to any program with a key, as designed:
 1. A password (`SWG_MCP_WEB_PASSWORD`), and actions only with it. Today one setting turns both on.
 2. #277: no Developer or QA key from a page without the password asked again; better, from the
    configuration only.
-3. **A runner key of its own**, apart from the author token, held by the Studio and the service only.
+3. **A runner key of its own**, apart from the author token, held by the Studio service and the service only.
 4. **A sign-in per person**, so that an approval, a policy change, a model change and a prompt made
    live say who did it. Today every one of them is "operator".
 5. Changing a provider's key or address, a mode's policy to `autonomous`, or making a prompt version
@@ -598,7 +598,7 @@ written 2026-12-16 from a list of 2026-11-03):
   tenth gives $1.00; the documentation says $0.25 (a fortieth).
 - Every cache write is priced at 1.25 times the input: right for the 5-minute cache, more than a
   third too low if a request writes the 1-hour cache. Which TTL Strands' `CacheConfig(tools_ttl=True)` asks for is
-  *unverified*: the model-use rows should record the write's TTL, or the Studio should name it.
+  *unverified*: the model-use rows should record the write's TTL, or the Studio service should name it.
 - Haiku 5.5 over 100,000 tokens is not counted (said in the table's note).
 - xAI has no price at all, so every cents limit is off for a turn on xAI.
 - The rest (Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.2, Sonnet 5, Opus 5, Haiku 4.5, Sonnet 4.6)
@@ -752,7 +752,7 @@ Done when: on the live server, the Settings page asks for the password before sa
 
 **S3. The runner's key apart from the author token.**
 Why: one secret opens the author mode, every queued turn with its token, every kept conversation and
-the Studio's service routes. What: `SWG_MCP_RUNNER_KEY` for `/runner` and the Studio's service
+the Studio service's service routes. What: `SWG_MCP_RUNNER_KEY` for `/runner` and the Studio service's service
 routes, the author token for the author mode only. Done when: on the live stack, the author token
 is refused by `/runner/claim` and the runner still answers a tell.
 

@@ -47,7 +47,7 @@ function Problem() {
 
 /**
  * An empty conversation: what the Writer does from here, and under it what can be started from a form. Beside any
- * other page than the Studio the Writer saves nothing (#481): it reads and answers, and drafts in the Writers' room.
+ * other page than the Writers' room the Writer saves nothing (#481): it reads and answers, and drafts in the Writers' room.
  */
 function Welcome() {
   const { settings, season, form } = useWriter();

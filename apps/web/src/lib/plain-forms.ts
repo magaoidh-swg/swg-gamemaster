@@ -50,12 +50,12 @@ const SCHEDULE_FIELDS: readonly PlainField[] = [
  * never proposed: the Writer must never be the one who puts a live job on a local model.
  */
 export const PROPOSED_PROVIDERS = ["anthropic", "openai", "xai"] as const;
-/** The efforts a job may name (the Studio's `Effort`). */
+/** The efforts a job may name (the Studio service's `Effort`). */
 export const EFFORTS = ["default", "low", "medium", "high", "xhigh", "max"] as const;
 /** A model's id as a provider names one: letters, digits and . _ : / @ - */
 export const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$/;
 
-/** A job of the Studio as the Settings page shows it: its id and what it is called. */
+/** A job of the Studio service as the Settings page shows it: its id and what it is called. */
 export interface JobShown {
   job: string;
   label: string;
@@ -140,7 +140,7 @@ export function settingsForm(o: { schedule: boolean; jobs: readonly JobShown[]; 
   };
 }
 
-/** What the Settings page reads from the Studio, as far as its form goes (lib/api.ts `StudioSettings`). */
+/** What the Settings page reads from the Studio service, as far as its form goes (lib/api.ts `StudioSettings`). */
 export interface SettingsRead {
   jobs: readonly { job: string; label: string; provider: string; model: string; effort: string }[];
   providers: readonly { id: string; label: string; needs_key: boolean; needs_url: boolean; has_key: boolean; base_url: string | null; hosted: boolean; efforts: readonly string[] }[];
@@ -176,9 +176,9 @@ export function settingsOf(read: SettingsRead | undefined, schedule: ScheduleRea
 }
 
 /**
- * Every job of the Studio and what it is called (`JOBS` in apps/studio/src/studio/models.py; the Studio's test holds
+ * Every job of the Studio service and what it is called (`JOBS` in apps/studio/src/studio/models.py; the Studio service's test holds
  * the generated definition to it), and the hosted providers' names: what the service's definition of the Settings
- * form is made from (scripts/page-registry.ts). The page draws the form from what the Studio says it has.
+ * form is made from (scripts/page-registry.ts). The page draws the form from what the Studio service says it has.
  */
 export const STUDIO_JOBS: readonly JobShown[] = [
   { job: "chat", label: "Writers' room chat" },
@@ -198,7 +198,7 @@ export const settingsDefinition = (): PlainForm =>
 
 /**
  * The agents answered in game that may have a model of their own (`AGENT_ROLES` in
- * apps/studio/src/studio/models.py). The page draws the form from what the Studio lists.
+ * apps/studio/src/studio/models.py). The page draws the form from what the Studio service lists.
  */
 export const STUDIO_AGENTS: readonly JobShown[] = [
   { job: "support", label: "Support" },
@@ -219,14 +219,14 @@ export function agentsForm(o: { agents: readonly JobShown[]; providers: readonly
   };
 }
 
-/** What the Agents page reads from the Studio, as far as its agents' models go. */
+/** What the Agents page reads from the Studio service, as far as its agents' models go. */
 export interface AgentsRead {
   agents?: readonly { role: string; provider: string; model: string; effort: string }[];
   providers: SettingsRead["providers"];
 }
 
 /**
- * The Agents form drawn from what the Studio holds, and what is saved in it: each agent answered in
+ * The Agents form drawn from what the Studio service holds, and what is saved in it: each agent answered in
  * game. Only an id, a label, two yes-or-no and the efforts of each provider go into it.
  */
 export function agentsOf(read: AgentsRead | undefined): { form: PlainForm; saved: Record<string, string> } {

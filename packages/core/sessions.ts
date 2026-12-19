@@ -17,15 +17,17 @@ import { characterKey } from "./tells.js";
 /** Largest snapshot the service keeps, in bytes. A larger one is refused, and the turn says so. */
 export const SESSION_BLOB_MAX = 2 * 1024 * 1024;
 /** A session's id: the name and the player, lower case, joined by a dot (a lane's colon is not a safe path segment). */
-export const sessionIdOf = (name: string, player: string): string => `${characterKey(name)}.${characterKey(player)}`;
+export const SESSION_RULES_KEY = "conversation.rulesRevision";
+export const sessionIdOf = (name: string, player: string, revision = ""): string =>
+  `${characterKey(name)}.${characterKey(player)}${revision ? `.${revision}` : ""}`;
 
-const ID = /^([a-z][a-z0-9'-]{1,39})\.([a-z][a-z'-]{0,39})$/;
+const ID = /^([a-z][a-z0-9'-]{1,39})\.([a-z][a-z'-]{0,39})(?:\.([a-f0-9]{32}))?$/;
 const SEGMENT = /^[A-Za-z0-9_.-]{1,80}$/;
 
 /** The name and the player of a session id, or undefined when it is not one the service makes. */
-export function sessionParts(id: string): { name: string; player: string } | undefined {
+export function sessionParts(id: string): { name: string; player: string; revision?: string } | undefined {
   const m = ID.exec(id);
-  return m ? { name: m[1] as string, player: m[2] as string } : undefined;
+  return m ? { name: m[1] as string, player: m[2] as string, ...(m[3] ? { revision: m[3] } : {}) } : undefined;
 }
 
 /**
@@ -36,7 +38,7 @@ export function sessionOfKey(key: string): string | undefined {
   if (key.length > 400) return undefined;
   const parts = key.split("/");
   if (parts.length < 3 || parts[0] !== "session") return undefined;
-  if (!parts.every((p) => SEGMENT.test(p)) || parts.includes("..") || parts.includes(".")) return undefined;
+  if (!parts.slice(2).every((p) => SEGMENT.test(p)) || parts.includes("..") || parts.includes(".")) return undefined;
   return sessionParts(parts[1] as string) ? parts[1] : undefined;
 }
 

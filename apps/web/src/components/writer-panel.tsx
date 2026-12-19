@@ -1,6 +1,6 @@
 // The Writer's panel (#481): the one conversation with the Writer, beside whatever page a person is on. From 1280
 // pixels it stands beside the page, which keeps its own width rules (the page area is a container: App.tsx); below
-// that it lies over the page, as a drawer and at a phone's width as the whole screen. It is not on the Studio
+// that it lies over the page, as a drawer and at a phone's width as the whole screen. It is not in the Writers' room
 // page, which shows the same conversation at full width with the list of the others. Its rules are
 // lib/writer-panel.ts (`DOCKED_FROM` is the `xl` of the classes here).
 import { MessageSquareTextIcon, SquarePenIcon, XIcon } from "lucide-react";
@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 const BUTTON = "writer-button";
 
-/** In the menu, on every page of a server that has the Studio: opens and closes the panel. */
+/** In the menu, on every page of a server that has the Studio service: opens and closes the panel. */
 export function WriterButton() {
   const { has, open, setOpen } = useWriter();
   const { pathname } = useLocation();

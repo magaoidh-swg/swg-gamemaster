@@ -25,7 +25,7 @@ the shared plugin `core3` of
   screens built at run time), tagged spawns with AI templates, and the fork's companions.
 - **What the design keeps in the service is engine-free and already shared**: the canon, stories,
   arcs and their clock, budgets and the ledger, approvals, tickets, notes, conversations, the
-  runner. None of it needs Chronicles. The README's reason for leaving the canon and the Studio off
+  runner. None of it needs Chronicles. The README's reason for leaving the canon and the Studio service off
   Core3 does not hold (section 11).
 - **The cheapest large gap is the game's events.** The fork already sends logins, deaths, badges,
   help tickets, city landings and a periodic turn to the agent's inbox; the service's Core3 intake
@@ -319,7 +319,7 @@ named. **C++**: needs a change to the fork, with its size. **No**: not possible 
 | Arcs: phases, outcomes, schedules, requirements | Who is online, the game up, facts of the game | Service, mostly there | The clock is engine-free. Players online: `who.json`. The resource kind needs a resource reading (C++ to list spawns) |
 | Stories and quests | A quest the game runs and saves | Lua, a framework to write | Chronicles have no Pre-CU equivalent. A screenplay quest runner (section 5) gives steps, waypoints, counts and saved progress |
 | Scenes that hear and speak | Actors that report what players say and do | Lua | `SPATIALCHAT` on an actor (25 m), `DEFENDERADDED`, `DAMAGERECEIVED`, `OBJECTDESTRUCTION`; `spatialChat`, `doAnimation`, `setMoodString`. Out through `dmAgentEvent` |
-| Characters that answer | A heard line in, a line said out | Lua for the game's part | The heard event as above, the line said by `GameMaster:say`; the model call is the Studio's voice job, already built |
+| Characters that answer | A heard line in, a line said out | Lua for the game's part | The heard event as above, the line said by `GameMaster:say`; the model call is the Studio service's voice job, already built |
 | A question in a window | A window with an answer that comes back | Lua | `LuaSuiManager` (`sendMessageBox`, `sendListBox`, `sendInputBox`), its callback posts the answer with `dmAgentEvent` |
 | A waypoint | A waypoint in the datapad | Lua | `PlayerObject:addWaypoint`, `removeWaypoint` |
 | News | A place players read it | Lua and C++ | No news terminals in Pre-CU (*unverified*). Equivalents: `broadcastToGalaxy`, mail to online players, the bartenders' rumours, `ServerEventAutomation` mail at login. The login message needs a binding (C++, small) |
@@ -448,12 +448,12 @@ flowchart LR
   post `event heard|attacked|half|defeated {scene, actor, player, text}` with `dmAgentEvent`.
   Observers are not saved (persistence 0): the actor dies with the process anyway.
 - **Driver side.** The scene kinds of the wake intake; `scene_events`; the voice of a character
-  that answers (`sv-`/`wv-` ids, the Studio's voice job), as on NGE.
+  that answers (`sv-`/`wv-` ids, the Studio service's voice job), as on NGE.
 - **Done when** the test character says a line next to a placed character on the deployed server
   and the character answers in spatial chat within the voice job's time, with the line in the
   service's log.
 
-### P5. The canon, stories, notes and the Studio on a Core3 server
+### P5. The canon, stories, notes and the Studio service on a Core3 server
 
 - **Why.** They live in the service's store and need nothing of the game but name and place checks.
   Leaving them off Core3 leaves the game master with nothing to read before it invents.
@@ -463,7 +463,7 @@ flowchart LR
   `dmReadDataTable` for skills and badges) and place checks through `getSpawnPoint` and
   `getTerrainHeight` in a read-only eval written by the service; turn the Canon, Studio and Stories
   pages on for Core3 by feature (AGENTS.md: a page asks for a feature, never a driver).
-- **Done when** a person writes a cast entry for Core3 in the deployed web application, the Studio
+- **Done when** a person writes a cast entry for Core3 in the deployed web application, the Studio service
   drafts one, and a game master turn reads it.
 
 ### P6. Screenplay quests: the Pre-CU equivalent of a chronicle
@@ -596,7 +596,7 @@ flowchart LR
 |---|---|---|
 | [docs/core3.md](../core3.md), "Staff in game", and the comments on #240 | A trip to another planet waits for the fork: its `move` teleports within the planet (swgemu-Core3#118) | The fork's `move` takes `zone=` (its #119, commit `00ffb11a4d`), and that commit is the one the deployment pins. The typed tool (`player` in [staff.ts](../../drivers/core3/staff.ts)) is what is missing now |
 | [docs/knowledge/core3-console-and-lua.md](../knowledge/core3-console-and-lua.md) and [the core3-engine skill](../../.agents/skills/core3-engine/SKILL.md) | "The driver does not use Core3's REST API" | Since #253 the intake and replies use the REST server's agent inbox and reply endpoint ([chat.ts](../../drivers/core3/chat.ts)) |
-| [README.md](../../README.md), "What is supported", and the core3-engine skill | The Core3 driver covers no canon or studio because Chronicles, collections and regional war scores are missing | The canon, the Studio, stories and arcs are the service's own and need no Chronicles. What is missing is the game-facing end (sections 4 and 6) |
+| [README.md](../../README.md), "What is supported", and the core3-engine skill | The Core3 driver covers no canon or studio because Chronicles, collections and regional war scores are missing | The canon, the Studio service, stories and arcs are the service's own and need no Chronicles. What is missing is the game-facing end (sections 4 and 6) |
 | The same | Regional war scores do not exist on Core3 | True of regions; Core3 has a score per planet that Lua reads (`getControllingFaction`, `getImperialScore`, `getRebelScore`) and cannot push. Worth naming |
 | [skills/core3/game-master](../../skills/core3/game-master/SKILL.md), "Server events" | The server sends you `Server` messages (login, death, ticket, dm turn) | True only for an agent host reading the inbox through the plugin. With `tellIntake` on, the service passes them over and no agent sees them (P1) |
 | README, the Core3 row | "each change with its undo" | True of `eval`; the typed staff tools are journalled with no undo (section 9) |

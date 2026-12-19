@@ -19,13 +19,12 @@ describe("what wakes an agent", () => {
     expect(w?.text).toContain("and 3 more (scene_events)");
   });
 
-  it("a quest, a find and an answer wake only when they are this server's, and a story without its id wakes nobody", async () => {
+  it("a quest, a find and an answer wake only when they are this server's", async () => {
     const events = [
       line({ type: "chronicle", player: "kira", oid: "700", kind: "complete" }),
       line({ type: "prop", kind: "found", oid: "801", player: "kira" }),
       line({ type: "answer", id: "qa-1", player: "kira", answer: "yes" }),
       line({ type: "answer", id: "qs-1", player: "kira", answer: "yes" }),
-      line({ type: "story", kind: "returned", player: "kira", title: "no id" }),
     ];
     expect(await wakesOf(events, nothing)).toEqual([]);
     const ours: WakeLookups = {
@@ -44,11 +43,10 @@ describe("what wakes an agent", () => {
     expect(woken[2]?.of).toEqual({ name: "Keeper", mode: "gamemaster", player: "kira", lane: "keeper:kira", quiet: true, asked: false });
   });
 
-  it("a returning player's story id is 3 to 60 characters, and a longer one wakes nobody (#533)", async () => {
-    const id = "a".repeat(60);
-    const woken = await wakesOf([line({ type: "story", kind: "returned", player: "kira", story: id, title: "A long id" })], nothing);
-    expect(woken.map((w) => w.about)).toEqual([`story ${id}`]);
-    expect(await wakesOf([line({ type: "story", kind: "returned", player: "kira", story: "ab", title: "short" })], nothing)).toEqual([]);
-    expect(await wakesOf([line({ type: "story", kind: "returned", player: "kira", story: "a".repeat(61), title: "too long" })], nothing)).toEqual([]);
+  it("login and a bridge story return event start no turn (#605)", async () => {
+    expect(await wakesOf([
+      line({ type: "login", player: "kira" }),
+      line({ type: "story", kind: "returned", player: "kira", story: "the-well-0000", title: "The Well" }),
+    ], nothing)).toEqual([]);
   });
 });

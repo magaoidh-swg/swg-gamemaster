@@ -279,9 +279,9 @@ Each is one line here. Where a skill or a note has the detail, it is named.
   (`SWG_MCP_WEB=private`, set only in the environment) takes it as JSON from its own page only (#386).
 - Another web site can make the owner's browser POST to the web application. Every request that changes
   something is refused by the router before any route runs unless it is JSON from the page's own origin
-  (`crossSite` in `packages/core/same-origin.ts`, the Studio's `same_origin.py`), in every access state:
+  (`crossSite` in `packages/core/same-origin.ts`, the Studio service's `same_origin.py`), in every access state:
   only #386's eight were held before (#415). A new route needs nothing; a path that takes its own key on
-  every request is added to `keyed` (the Studio's `KEYED_PATHS`), and a test's POST sends
+  every request is added to `keyed` (the Studio service's `KEYED_PATHS`), and a test's POST sends
   `content-type: application/json`.
 - The service cannot know who reaches its port: "declared private" is held only by `SWG_MCP_WEB_ALLOW`,
   judged by the router (`packages/core/reach.ts`, #419). A forwarded address is read only from the
@@ -387,7 +387,7 @@ Keep this list short and current. Remove a question when it is answered, and wri
 into the section it belongs to.
 
 - Does a hosted model write whole playable stories on the live server? A local 14B model could not
-  (issue #112). Claude Sonnet 5.5 at low effort, the recommended model for the Studio's writing, wrote
+  (issue #112). Claude Sonnet 5.5 at low effort, the recommended model for the Studio service's writing, wrote
   one from one description against the made-up game, saved on its first try
   (`docs/history/scenarios/2026-12-17-story-from-one-description.md`); none has been written on the
   live server or played in game yet.

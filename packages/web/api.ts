@@ -1287,7 +1287,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const session = str(body.session);
       const player = str(body.player);
       const name = str(body.name);
-      if (session !== undefined && !sessionParts(session)) return json(res, 400, { error: "session: <name>.<player>, as the list gives it" });
+      if (session !== undefined && !sessionParts(session)) return json(res, 400, { error: "session: give the conversation id from the list" });
       if (session === undefined && player === undefined && name === undefined) return json(res, 400, { error: "say whose conversations to forget: session, player or name" });
       return json(res, 200, { forgotten: await store.forgetSessions({ ...(session ? { session } : {}), ...(player ? { player } : {}), ...(name ? { name } : {}) }) });
     }

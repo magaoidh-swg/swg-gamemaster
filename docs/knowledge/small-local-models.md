@@ -1,6 +1,6 @@
 # What small local models could not do
 
-**The fact.** The Studio's jobs, and the answers to players, were tried with models on the owner's
+**The fact.** The Studio service's jobs, and the answers to players, were tried with models on the owner's
 own machine before a hosted one. These things went wrong, each more than once.
 
 - **A local 14B model could not hold a whole playable story** (issue #112): it lost track of the
@@ -21,18 +21,18 @@ own machine before a hosted one. These things went wrong, each more than once.
 ([changelog](../history/CHANGELOG.md), server 0.17.1 and 0.25.0; [AGENTS.md](../../AGENTS.md),
 open questions), and the first real turns of a name answered here (issues #177, #218). The owner
 then moved the live server to Claude with an API key (Haiku 5.5 at low effort for answering
-players, Sonnet 5.5 at low effort for the Studio). Whether a hosted model writes whole playable
+players, Sonnet 5.5 at low effort for the Studio service). Whether a hosted model writes whole playable
 stories is *unverified*.
 
 **What it means for us.**
 
 - A refusal says what is wrong in the model's own terms: "it has say and emote together", "it has
   none of … (it has: actor, text)". A refusal a model cannot act on is a bug.
-- The Studio stops a turn when the same step is refused three times in a row for the same reason
+- The Studio service stops a turn when the same step is refused three times in a row for the same reason
   (`REPEATS_MAX` and `Refusals` in `apps/studio/src/studio/agent.py`).
 - A tool's schema describes nested content (`draft` describes an arc's phases), and numbers sent
   as text ("3") are taken as numbers.
-- The Studio explains a model's failure for a person, with what to try
+- The Studio service explains a model's failure for a person, with what to try
   (`explain` in `apps/studio/src/studio/app.py`).
 - Each job has its own model on the Settings page (`JOBS` in `apps/studio/src/studio/models.py`):
   the story job wants the strongest model, the voice job a fast and cheap one.

@@ -37,6 +37,8 @@ skill `swg-source-engine` first.
 
 What bridge 10's trials taught (2026-12-19):
 
+- **Check what the client displays.** An effect present in the client archive can still produce nothing visible in the game. A successful bridge reply counts recipients, not rendered effects.
+
 - **`OK <id> accepted` is not done.** Many verbs accept at once and report the outcome later as a
   `result` event; "it opened" or "it placed" is said only after that result says so, and a result
   that never comes counts as not done. Why: the game can still refuse (no lease, a clean running).

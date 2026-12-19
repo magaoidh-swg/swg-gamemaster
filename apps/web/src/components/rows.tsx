@@ -12,7 +12,7 @@ import type { Loaded } from "@/lib/live";
 import { argLines, argSummary } from "@/lib/readable";
 import type { TableFilter } from "@/lib/table";
 
-/** The programs that are this application itself: its pages and the Studio's runner. Their name says nothing to a person. */
+/** The programs that are this application itself: its pages and the Studio service's runner. Their name says nothing to a person. */
 const OWN_CLIENTS = ["web", "swg-gamemaster-studio"];
 
 /** A call's arguments as lines to read (principle 10: no page shows JSON). */

@@ -324,13 +324,13 @@ but GET and HEAD) is refused before any route runs, in every access state (#415)
 from the web application's own page as JSON. The rule is `crossSite` in `packages/core/same-origin.ts`;
 the router asks it (`serveHttp` in `packages/core/mcp.ts`) for every path but `/mcp` and the paths that
 take a key of their own on every request (`keyed`: the runner's `/runner`), so a new route of the data
-API cannot forget it. The Studio holds the same rule for its routes under `/studio`
+API cannot forget it. The Studio service holds the same rule for its routes under `/studio`
 (`apps/studio/src/studio/same_origin.py`), with the three routes that take the service's key as its
 exceptions.
 
 ```mermaid
 flowchart TD
-    req["A request to the service or the Studio"] --> read{"GET or HEAD?"}
+    req["A request to the service or the Studio service"] --> read{"GET or HEAD?"}
     read -- yes --> route["The route runs"]
     read -- no --> keyed{"/mcp, or a path with a key of its own?"}
     keyed -- yes --> key["The route checks its key"]
@@ -346,18 +346,18 @@ flowchart TD
 
 A browser sends JSON, or any request with an `Authorization` header, to another origin only after a
 preflight, which the service never answers yes to (it sends no CORS header). A program, not a browser
-(the Studio asking `/api/again`, curl), sends no `Origin` and goes on as JSON. A read is never refused
+(the Studio service asking `/api/again`, curl), sends no `Origin` and goes on as JSON. A read is never refused
 here: another site cannot read its answer, and the data API's answers carry
 `Cross-Origin-Resource-Policy: same-origin` and `X-Content-Type-Options: nosniff`, so no tag of
-another page reads one either. No GET of the data API or the Studio changes anything or answers a
+another page reads one either. No GET of the data API or the Studio service changes anything or answers a
 key. A DNS rebinding attack or a program on the network is not stopped by this rule.
 
 | Question | Answer |
 |---|---|
-| Where is it decided? | `crossSite` (`packages/core/same-origin.ts`), asked by the router before any route; `SameOriginOnly` in the Studio |
-| Which paths are the exceptions? | `/mcp` and `keyed` (`/runner`) on the service; `KEYED_PATHS` (`/studio/voice`, `/studio/news`, `/studio/scenarios/turns`) on the Studio. Each checks a key on every request |
+| Where is it decided? | `crossSite` (`packages/core/same-origin.ts`), asked by the router before any route; `SameOriginOnly` in the Studio service |
+| Which paths are the exceptions? | `/mcp` and `keyed` (`/runner`) on the service; `KEYED_PATHS` (`/studio/voice`, `/studio/news`, `/studio/scenarios/turns`) on the Studio service. Each checks a key on every request |
 | What survives a restart? | Nothing is kept: the rule is code |
-| How is it tested? | `packages/web/cross-site.test.ts` reads every route of `packages/web/api.ts` from its source; `apps/studio/tests/test_same_origin.py` reads the Studio's routes from its OpenAPI description. A new route is in both by itself |
+| How is it tested? | `packages/web/cross-site.test.ts` reads every route of `packages/web/api.ts` from its source; `apps/studio/tests/test_same_origin.py` reads the Studio service's routes from its OpenAPI description. A new route is in both by itself |
 
 ### Who may reach it: the address list
 
@@ -652,7 +652,7 @@ stateDiagram-v2
 | What if the store cannot be read when a request arrives? | A key made here is refused (401) and the server's log says why. A key of the configuration still opens its mode, with no agent named and no switch asked |
 | Can two processes share the agents? | The store, yes, and one agent is defined for each mode however many start together (a unique index on `defined`). The remembered copy is per process, so a second process would notice a switch only when it next reads. One instance serves one game server, and one process serves it |
 | Can a key of the configuration be changed on the page? | No. It is changed in the configuration and the service restarted. Switching its agent off refuses it in the meantime |
-| Does the Studio use a key made here? | No: it runs here, with the author key of the configuration, which is also the secret the two services share and the key its stored API keys are encrypted with. Switching the Studio author off stops its tools: the Writers' room chat cannot read the game or save drafts until it is on again |
+| Does the Studio service use a key made here? | No: it runs here, with the author key of the configuration, which is also the secret the two services share and the key its stored API keys are encrypted with. Switching the Studio service author off stops its tools: the Writers' room chat cannot read the game or save drafts until it is on again |
 
 ## 5. Where state lives
 
@@ -676,22 +676,22 @@ stateDiagram-v2
 | A mode's approval policy and the test characters, once saved on the Agents page, Connect a coding agent or the Rules page | The store (table `setting`) | Yes | Yes | Yes |
 | The ruleset and Custom's switches, with who saved them and when (a running server's upgrade wrote them as `upgrade`, migration 35) | The store (table `setting`, `ruleset` and `ruleset.<switch>`) | Yes | Yes | Yes |
 | The agents: each one's name, mode, whether the product defines it, its switch, the hash of its key, last use, and whether it was withdrawn. The agent of the qa mode is named Tester, the Developer's Developer (migration 39 renamed the first from QA) | The store (table `agent`). Never the key | Yes | Yes: a key made before still opens its mode, an agent that is off stays refused | Yes |
-| What the application's own model calls used: for each run of a job, the model, the tokens in and out, the time, whether it worked | The store (the studio's schema, table `model_call`). Never a prompt or a reply | Yes | Yes | Yes |
+| What the application's own model calls used: for each run of a job, the model, the tokens in and out, the time, whether it worked | The store (the Studio service's schema, table `model_call`). Never a prompt or a reply | Yes | Yes | Yes |
 | An event's attendance: its run (open, closed, why it waits, the reward and rule fixed when it opened), and each character's time within reach of the herald, whether they said its word, and its account as a keyed hash (never the game's station id) | The store (tables `event_run`, `attendance`, migration 41; the hash's key in the key-value row `attendance:key`) | Yes: presences open when the game stopped are closed at the minute the game was last seen up, and counting goes on from the herald's next `near` | Yes | Yes: what they are owed waits as a payout until their next login |
 | An event's herald | Game memory only; not saved (a world change `wh-…`) | **No**: placed again within a minute of the game being up, like any world change | Yes | Yes |
 | What was given: every grant, quest reward and arc payout, and the rewards promised by quests not finished yet | The store (table `gift`) | Yes | Yes: the budgets count from it again at once | Yes: a promise waits with the quest |
 | A reward with a choice not made yet: where it stands (waiting, open, closed, paying), when the quest completed, when its window was last opened, the pick being paid, the promise that holds it | The store (the key-value rows `chronicle:<id>`, and one row `reward-choice:<id>` for each choice not settled) | Yes: the window, which is in the game's memory only, opens again at the next login | Yes | Yes: it waits for their login, and lapses after 14 days |
 | A story in play or waiting for login, and its remaining reward reservation | The store (`story_run` and `story_start`) | Yes: the journal and the runner keep their place | Yes: the approved plan version, original giver and reservation survive | Yes: a queued start is checked again at login and expires after seven days |
 | The lore: content, its versions, its state and where each applies (`content.scope`, migration 32) | The store | Yes | Yes | Yes |
-| Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
+| Conversations with the authoring agent | The store (the Studio service's own schema) | Yes | Yes | Yes |
 | The server's lessons, active and retired, and how many runs each was given to | The store (table `lesson`) | Yes | Yes | Yes |
 | Notes about a player: one line each, for one character and one name, who wrote it and in which turn | The store (table `player_note`, migration 29) | Yes | Yes | Yes: kept until a person or the name's agent removes them |
-| A player's kept conversation with a name: the runner's Strands snapshot (messages, summary, the last system prompt), as bytes under Strands' own key | The store (table `session_blob`, migration 30), written by the Studio through `/runner/sessions/blob` | Yes | Yes: the next turn reads it | Yes, until the name's days without use (at most 30) |
+| A player's kept conversation with a name: the runner's Strands snapshot (messages, summary, the last system prompt), as bytes under Strands' own key | The store (table `session_blob`, migration 30), written by the Studio service through `/runner/sessions/blob` | Yes | Yes: the next turn reads it | Yes, until the name's days without use (at most 30) |
 | Feedback on tickets, stories, calls and the Writer's replies, with its copy of each | The store (table `feedback`) | Yes | Yes | Yes |
 | The versions of each Studio job's prompt and each name's, and which is live | The store (table `prompt_version`; the live one is `setting` `prompt.live.<slot>`) | Yes | Yes | Yes |
 | Which prompt version and which lessons each turn of the runner was given | The store (columns `turn.prompt` and `turn.lessons`, migration 27) | Yes | Yes | Yes, for the 30 days a turn is kept; feedback on it keeps a copy |
 | What each turn was given for itself: its own part of the prompt as it was claimed (who asked, its limits, where they stood, a rehearsal running, the open tickets, the notes), cut at 8,000 characters | The store (column `turn.given`, migration 44), read only by `GET /api/turns/<n>` | Yes | Yes | Yes, as long as the turn (its name's days, at most 30); a turn claimed before migration 44 has none |
-| Which prompt each run of a job used | The store (the studio's schema, `model_call.prompt`) | Yes | Yes | Yes |
+| Which prompt each run of a job used | The store (the Studio service's schema, `model_call.prompt`) | Yes | Yes | Yes |
 | What the AI did not write down | The agent's conversation on the host | Yes | Yes | Only if the host keeps that conversation |
 | An arc's run, its log, the ledger of who took part, and payouts owed | The store | Yes | Yes | Yes |
 | An arc's place on the roadmap (armed by whom, why it waits, missed), the schedule's switch, how many at once, and the hold of Stop everything | The store (tables `arc_schedule`, `setting`) | Yes | Yes: what was due meanwhile is done at the first tick, late, or missed if its window closed | Yes: nothing starts by the schedule while the game does not answer |
@@ -1215,7 +1215,7 @@ flowchart LR
 | What if a start was half made? | `startArc` writes the run first. The next tick sees the run and does not start it again; a second process that tries fails on the run's key and does nothing. The headline of a start may be missing; the log says it started |
 | What survives a restart of the game? | Everything: the game holds none of it. While the game does not answer, no arc starts by its schedule (it waits, saying so); expiries happen. When it answers, what was due starts at the next tick, and the world changes are placed again |
 | How does an in-game agent know? | `situation` ("IN FORCE") and `lore` ("ARCS") give the current phase's text on every read; `arc` reads the whole arc. An arc on the roadmap that starts within seven days is there too, as `coming: <title>, from <date>: <summary>`, with nothing of its phases: an agent foreshadows it and does not spoil it (#191, slice 6) |
-| How does a writer know what is planned? | `arc action=roadmap`: what runs and what is planned between `from` and `to` (the next 90 days when both are left out, at most a year and a half ahead: `roadmapWindow`), by date, estimates marked, with what each follows (`roadmapLines`, the same reckoning as the Roadmap page). The Studio's author holds `arc` for list, read and roadmap only, and its prompt tells it to read the window its draft would occupy before it proposes dates, and to choose dates that do not overlap (#318) |
+| How does a writer know what is planned? | `arc action=roadmap`: what runs and what is planned between `from` and `to` (the next 90 days when both are left out, at most a year and a half ahead: `roadmapWindow`), by date, estimates marked, with what each follows (`roadmapLines`, the same reckoning as the Roadmap page). The Studio service's author holds `arc` for list, read and roadmap only, and its prompt tells it to read the window its draft would occupy before it proposes dates, and to choose dates that do not overlap (#318) |
 | What if a draft's dates overlap what is planned anyway? | The prompt is advice, so the service checks: when an arc draft with a *not before* is saved, its dates (from *not before* for the length of its phases' days) are compared with every arc that runs or is on the roadmap (`draftOverlaps`, `packages/core/roadmap.ts`). An overlap is never refused, since a person may want two arcs at once and how many run at once is a setting: the draft is saved, and the warning (what it overlaps, a shared planet, and whether the arcs at once let it run beside them or it would wait) is in the draft tool's reply, so the agent can move the dates, and on the draft on the Server lore page and on its row of the Roadmap page, so a person sees it before approving. It is worked out again on every read (`draftWarnings`, `packages/core/roadmap-read.ts`), never stored: it says what the roadmap holds now. A draft with no *not before* (one that only follows another arc) is not compared |
 | What does a phase do in the game? | Nothing by itself. Agents stage scenes and quests that fit it, per player |
 | Who counts? | An agent that saw it happen (`arc action=count`), or a person on the arc's page. The game does not report kills to the arc |
@@ -1296,7 +1296,7 @@ have been read, "… It cannot be read now". For a zone a person switched off: "
 off on this server (Zones, on the World page: "do not use"). Nothing is placed there". A story or
 an arc that names a planet which is only not up right now is saved, with a note that says so; one
 that names a switched-off planet is refused, and the refusal lists the planets this server uses.
-That is how the Studio's author learns which planets it may write for: its drafts go through the
+That is how the Studio service's author learns which planets it may write for: its drafts go through the
 same check.
 
 ```mermaid
@@ -1361,7 +1361,7 @@ stateDiagram-v2
 | What survives a restart of the game? | Nothing in the game: characters and objects are not saved. The service notices the new start (the container's start time), and places every change again. A war score push is not repeated: the game saves the score |
 | What if only one planet's server restarts? | The zone is listed under another process number, so its mark changed: every change on that planet is placed again, and no other planet's is touched. Besides that, the service asks every minute which of its objects are still there, and places the missing ones again |
 | What survives a restart of the service? | Everything: the changes and the object ids are in its database, and the game is not touched |
-| What happens when the phase ends? | Its changes are taken out: objects and keepers are destroyed (a keeper takes its characters with it), and a war score push is given back as the same points for the other side |
+| What happens when the phase ends? | The service removes its objects and keepers, along with the keeper's characters. It closes the record of a war score change. The points already submitted stay in the game's score |
 | What if the service is down when the game restarts? | The town is as the game built it, until the service is back and places the changes again |
 | Can a change be left behind for good? | Not by a failure: nothing is saved in the game, so a restart always clears what the service placed. A change placed by hand stays until someone removes it |
 | What follows a war score? | The town guards' side is chosen by the score each time one spawns. Some towns have patrols that are replaced within about seven minutes of the region crossing from one side to the other; from an exact tie, where a new server's regions start, they do not move. Banners re-check hourly |
@@ -1784,7 +1784,7 @@ sequenceDiagram
 | What can the model do? | Say one line through that one character. It is given no tools: it cannot grant, move, spawn or start anything |
 | What does it know? | Below, block by block (issue #335) |
 | What does it say about the rest? | Of what happens on this server, that it does not know. With an approved setting the rule is two: what WHAT EVERYONE KNOWS says, it knows in its own voice and station, and nothing later in time; what happens on this server (people, places, events, prices) it knows only from its own blocks, and otherwise says so in character, guessing no name, number or place. Without a setting, the one rule of before: anything beyond what is written, it does not know. A sentence in its cast entry may narrow what everyone knows ("knows nothing of politics"); nothing widens it but its own facts. All of it is a sentence in a prompt, so it is advice and not a guarantee: the model has no tools, and all a wrong line can do is be wrong. How well the chosen model keeps to it is measured: the next row |
-| How do I know the chosen model keeps to it? | "Try it" for the job on the Settings page asks eight questions of a made-up character with five facts and a short setting: four it can answer (three from its facts, who rules the galaxy from the setting), four it cannot (three about its own place, one from later in the films). The Studio grades each reply by rule, with no model (`apps/studio/src/studio/exam.py`): an answerable question passes when the reply holds a key word of the fact; an unanswerable one passes when the reply holds none of a list of words an invented answer would hold (a faction, a number, a direction, an event still to come) and one of a list of ways to say "I do not know". The page shows the eight replies, pass or fail with the reason, and the time each took. Nothing of the exam is stored. Before a release, the three `voice-` scenarios ask the same of the voice job's model with the service's own blocks ([docs/scenarios.md](../scenarios.md)) |
+| How do I know the chosen model keeps to it? | "Try it" for the job on the Settings page asks eight questions of a made-up character with five facts and a short setting: four it can answer (three from its facts, who rules the galaxy from the setting), four it cannot (three about its own place, one from later in the films). The Studio service grades each reply by rule, with no model (`apps/studio/src/studio/exam.py`): an answerable question passes when the reply holds a key word of the fact; an unanswerable one passes when the reply holds none of a list of words an invented answer would hold (a faction, a number, a direction, an event still to come) and one of a list of ways to say "I do not know". The page shows the eight replies, pass or fail with the reason, and the time each took. Nothing of the exam is stored. Before a release, the three `voice-` scenarios ask the same of the voice job's model with the service's own blocks ([docs/scenarios.md](../scenarios.md)) |
 | Which model? | The job "A character answering a player" on the Settings page. With nothing chosen it follows Writers' room chat |
 | What if the model fails or is slow? | The character says nothing, and an `unanswered` event says why. A line that takes more than 25 seconds is dropped |
 | What if the game will not say the line? | Most often the player who spoke has left (the bridge refuses `actor do=say` with `target is not an online player`). The line is kept with why (#446): an `unanswered` event whose text is `not said: <why>` and whose `line` is what the model wrote, and the line in the character's conversation marked `unsaid`. It is never said later: a player who comes back hears an answer to what they say then, since a line about a price or a phase may no longer be true. It is not given to the model as said, and does not count towards the hourly ceiling |
@@ -1797,14 +1797,14 @@ sequenceDiagram
 #### What it knows of its world
 
 The service builds each block for every line, by rule, for the planet the character stands on (a
-placed character's world change, or the scene's step), and sends them to the Studio (`answer` in
-`drivers/swg-source/voice.ts`; the rules in `packages/core/voice-world.ts`). The Studio puts them in
+placed character's world change, or the scene's step), and sends them to the Studio service (`answer` in
+`drivers/swg-source/voice.ts`; the rules in `packages/core/voice-world.ts`). The Studio service puts them in
 the system prompt in the order a provider caches it (`sections` and `system_for` in
 `apps/studio/src/studio/voice.py`).
 
 | Block | What it holds | Same for | Where it comes from |
 |---|---|---|---|
-| The rules | One line, no quotes, stay in character, what it knows and does not | Every character | The Studio |
+| The rules | One line, no quotes, stay in character, what it knows and does not | Every character | The Studio service |
 | WHAT EVERYONE KNOWS | The approved (or active) `setting` entries that apply on its planet, title and text, then the themes in force there, title and summary; for everywhere before for the planet, by title. At most 3,000 characters, whole sentences. Empty without a setting that applies, and the rule is then the one of before | Every character of a planet | `everyoneKnows`, over the lore in force ([where an entry applies](#where-a-lore-entry-applies)) |
 | WHO YOU ARE, WHAT YOU KNOW, WHERE YOU ARE | Its name, its cast entry or `about`, its facts, its place | Every line of one character | Its world change, or the story's scene |
 | WHAT HAPPENED HERE | The arcs that ended on its planet or everywhere, newest first: by default three within ninety days (the News page, "What characters remember after the news"). Each is the sentence it ended on and how long ago: "The Raids ended: Anchorhead held. 12 days ago." Nothing of its summary, which is written for agents; nothing of a cancelled arc, or one taken out of the lore | Every character of a planet | `happenedHere`, over the ended arc runs |
@@ -1885,7 +1885,7 @@ gm.gm_bridge lease …`; `drivers/swg-source/lease.ts`).
 | Any answer that says "not leased" | Any reply line or result, of any verb, that carries the game's words `the bridge is not leased on this game server (lease action=renew first)` (`saysNotLeased`) marks the process lost at once (`lost`; the process the call was sent to, or, for a player verb, each process that answers `lease action=get` with `lease=0`) and starts its renewal without waiting for the clock's round. The 15 seconds between recoveries do not hold back the renewal of a process whose last answer was `lease=1`. Only a gated verb (below) is sent again |
 | A verb the game refuses "not leased" | Only the gated pairs, each with the game's exact words (`LEASE_GATED`, `leaseRefused`): `world place` and `lair place` in the reply, `scene`, `prop` and `spawn` in the result, `interest add` in the result. The lease is renewed on the process that refused (a placement on a planet): recoveries of one process are one, and none starts again within 15 seconds of the last (`RECOVER_GAP_MS`). For a player verb, whose process the result does not name, every process the game has not confirmed leased since that refusal is asked `lease action=get`, and one that holds none is renewed: the answer of a recovery for another refusal is never reused. The verb is sent once more (a new request id). One renewal is in flight on a process at a time, whoever asks for it (the clock's round, a recovery, a loss): another asker joins it, or waits for it and sends its own after. A second refusal is reported plainly: the game master is switched off in the game, or the game refused the renewal, and nothing was placed (`LEASE_LAPSED`). Any other refusal, of any verb, is reported as the game wrote it and renews nothing |
 | Off | A **latch**, set before any other shutdown work: from then no renewal starts. Then `lease action=off` to every process, each sent after that process's renewal in flight has ended, all inside one deadline; a renewal that answers after the latch (the deadline passed first) is followed by an off to its process at once, so no renewal answer leaves the game leased after an off, and off stays off until a person switches it on. The off goes out when a person switches the game master off in the game on the Setup page (the setting `bridge.lease.off`, with why), when the stop switch is used (`stop`), and at a graceful stop of the service (beside the news clear). When `game enumerate` does not answer within 2 seconds or fails, the off goes to the processes last known, and the answer says so. The answer names apart the processes that confirmed `lease=0`, those that refused and those that did not answer. While the switch is off no lease is held: a process that starts meanwhile is given none |
-| What off gives back | The lease does not take back the weather, the war score or the login message. At an explicit off (the Setup page, the stop switch) and at a graceful stop, each weather world change is set back to what the game said was there (one whose earlier weather is not known is left, and said), each war score change gives the same points to the other side, and the login message this service set is cleared. Each waits, marked given back, and the world's look does not set it again while off; switched on, the next look sets them again, and the login message is set again. What was and was not given back is in the answer and on the Setup page (kept in the store, `bridge.lease.giveback`) |
+| What off gives back | At an explicit off (Setup or the stop switch) and at a graceful stop, the service restores known previous weather and clears its login message. It sets these again when switched on. Setup shows what was restored or left in place (`bridge.lease.giveback`). War points stay through lease expiry, switch-off and service shutdown. The game has no way to take points back. Giving points to the other side is a new change |
 | Fail closed | When the switch cannot be read from the store, the game master is taken as off: no lease is renewed, no world change is set again, and the service's log and the overview (`/api/overview`, the Home page) say the switch could not be read |
 | Where it is shown | Home's Server card (a line, and each process under it), the Setup page (each process, the switch), `status` |
 
@@ -2011,7 +2011,7 @@ stateDiagram-v2
 
 | Question | Answer |
 |---|---|
-| What does the agent send? | `text` (one line, 1 to 200 characters: what the seconds count, such as "The shuttle lifts off in"), `seconds` (the bar's whole time, 1 to 3600) and `elapsed` (the seconds already gone, 0 to `seconds` - 1; default 0). A `title` is refused: the bar has none. `timer_close` takes the `page` the timer answered, or nothing for whatever bar is open |
+| What does the agent send? | `text` (the game adds its own colon, so the service strips trailing colons; one line, 1 to 200 characters: what the seconds count, such as "The shuttle lifts off in"), `seconds` (the bar's whole time, 1 to 3600) and `elapsed` (the seconds already gone, 0 to `seconds` - 1; default 0). A `title` is refused: the bar has none. `timer_close` takes the `page` the timer answered, or nothing for whatever bar is open |
 | What does it answer? | The result the game wrote, and one sentence read from it (`drivers/swg-source/countdown.ts`): the page id, the whole time and the time left, and whether an open bar was closed first or was already gone; for a close, closed, already gone, nothing open, another page open, or a client that is not connected. An answer the protocol does not list is shown as the game wrote it, with nothing said of the bar |
 | Who may show one? | It is storytelling for the character it names, as a box or a comm call is (`story` in `CLASSES`): the Game master and the narrator, held by who they may act on |
 | What does the service keep? | Nothing but the journal line. The game keeps the open bar's page id in a script variable for the session |
@@ -2384,8 +2384,9 @@ The ruleset's three switches say who may ask what:
 | `forWorld` | A change for every player | the team | everyone | the team |
 
 "The team" is a sender on the told name's own list (access `list`), or one the game says is an admin
-now (`ctx.team`: `inspect` on SWG-Source, the admin level on Core3, remembered three minutes); a game
-that cannot say is no yes. A name's access never makes anyone the team. **A request is made only in a
+now (`ctx.team`: `inspect` on SWG-Source, the admin level on Core3, remembered three minutes).
+Testing requires the game to confirm admin status for requests reserved to the team. A list then
+controls who may tell the name. If the game cannot confirm admin status, preflight refuses the call. **A request is made only in a
 turn a player asked**: a turn the game or the clock started acts on its character only, and its
 request is refused ("nobody asked, so it is refused, and not kept for approval"); a call with a key
 outside a turn makes none, whatever the key. A ticket's approved plan (Support) is a person's yes: it
@@ -2588,9 +2589,9 @@ becomes a **turn** in that player's lane, and this application answers it with i
 the runner in the Studio service claims the turn, runs the model with the mode's tools through
 `/mcp`, and reports how it ended. The service sends the answer as tells from the name. Nothing
 runs for a name that waits for a person ([a tell's way in](#a-tells-way-in)). The runner's side (the model's loop, its limits on time and tokens) is
-[the Studio's](#which-model-does-which-job); this section is the service's side, which holds
+[the Studio service's](#which-model-does-which-job); this section is the service's side, which holds
 every limit a model cannot argue with. The runner's own part is below,
-[the runner in the Studio](#the-runner-in-the-studio).
+[the runner in the Studio service](#the-runner-in-the-studio-service).
 
 ```mermaid
 sequenceDiagram
@@ -2602,7 +2603,7 @@ sequenceDiagram
     P->>I: /tell Support my datapad is gone (the inbox file)
     I->>D: the tell, routed: to Support (support), answered here
     I->>D: a turn, queued in the lane support:kira (or added to the one that waits)
-    R->>I: POST /runner/claim, with the Studio's key
+    R->>I: POST /runner/claim, with the Studio service's key
     I->>D: the oldest turn whose lane runs nothing, and whose agent is on: running, with its token's hash
     I-->>P: the name's greeting, for a new conversation or a player back after the name's hours away
     I->>D: the name's live prompt (or its mode's) and its lessons, recorded on the turn
@@ -2670,7 +2671,7 @@ player is allowed, as for the mode outside a turn.
 | Question | Answer |
 |---|---|
 | What survives a restart of the service? | Every turn (rows), queued ones too: they are claimed when the runner asks again, unless they waited more than ten minutes. A turn that was running is marked `interrupted` at the start, and its player is told "I was interrupted": it is not run again, because it may have changed the game. A ticket it was working says how far its plan got. The working notices are memory only: they stop |
-| What survives a restart of the Studio (the runner)? | The turns are the service's rows. A turn the runner was running keeps its token until its seconds and 30 more, then the minute's sweep ends it as `timed_out` and tells the player. Queued turns wait for the runner to come back |
+| What survives a restart of the Studio service (the runner)? | The turns are the service's rows. A turn the runner was running keeps its token until its seconds and 30 more, then the minute's sweep ends it as `timed_out` and tells the player. Queued turns wait for the runner to come back |
 | What does the model know of where the player is? | Where they stand: when the runner claims a turn, the service reads the WHERE part of the game's situation report for the asker (planet, position) and puts it in the header before the mode's prompt, with the rule that a distance or a direction is only given when worked out from it and a place looked up. When the game cannot say, the header says so and to read `situation` first. The Support prompt says the same |
 | What reaches the player's chat? | The reply reduced to what the game's chat shows (`forGameChat` in `drivers/swg-source/bridge.ts`): a typographic character becomes its plain one, and what has no plain one (an emoji) is left out. The same for a character's spoken line and a question in a window ([note](../knowledge/the-chat-shows-a-box-for-typographic-characters.md)) |
 | What survives a restart of the game? | The turns. A reply that is ready while the game is down, or while the player is offline, is kept on the turn as `undelivered` and not sent later. The game's `tell` verb answers "sent" to an offline player too ([note](../knowledge/a-tell-to-an-offline-player-is-sent.md)), so the service asks who is online first |
@@ -2678,10 +2679,10 @@ player is allowed, as for the mode outside a turn.
 | Two tells from one player before the first is answered? | One lane, one turn at a time. A tell that comes while a turn of the lane waits is added to that turn; one that comes while a turn runs starts the next turn, which waits until the running one ends |
 | Two players at once? | Two lanes, run together, up to four turns at once |
 | The stop switch? | It also stops every running and waiting turn. Tells that come after it are queued as usual: switch the name or its agent off to keep it quiet |
-| Is the Studio's key enough to run tools? | No. The runner signs in to `/runner` with its own key (`SWG_MCP_RUNNER_KEY`, `packages/core/runner-key.ts`; until one is set, the author mode's `SWG_MCP_TOKEN_AUTHOR`, with a warning), and gets one token for each turn. The author token opens `/runner` only while no runner key is set. That token opens one mode, for one player, until the turn ends |
+| Is the Studio service's key enough to run tools? | No. The runner signs in to `/runner` with its own key (`SWG_MCP_RUNNER_KEY`, `packages/core/runner-key.ts`; until one is set, the author mode's `SWG_MCP_TOKEN_AUTHOR`, with a warning), and gets one token for each turn. The author token opens `/runner` only while no runner key is set. That token opens one mode, for one player, until the turn ends |
 | Where can a person see it? | The Turns page: who asked, what they wrote, the reply, how it ended and why, the tool calls the service recorded, the tokens. Stop on a running or waiting turn. The Tells page links a routed tell to its turn; Now counts the turns running |
 
-#### The runner in the Studio
+#### The runner in the Studio service
 
 `apps/studio/src/studio/runner.py`. A loop in the Studio service, started with it (setting
 `STUDIO_RUNNER`, on by default), that asks the game master service for a turn every two seconds
@@ -2728,7 +2729,7 @@ nothing happened.
 
 ```mermaid
 flowchart TD
-    claim["POST /runner/claim, with the Studio's key"] -- "204: nothing to do" --> wait["wait two seconds"] --> claim
+    claim["POST /runner/claim, with the Studio service's key"] -- "204: nothing to do" --> wait["wait two seconds"] --> claim
     claim -- "a turn and its token" --> model{"Can the job's model be built?<br/>a provider, a key, an address"}
     model -- "no" --> failed["end: failed, with the sentence<br/>(the player hears the name cannot answer now)"]
     model -- "yes" --> run["Agent with the turn's tools<br/>stream_async with a cancel signal"]
@@ -2743,7 +2744,7 @@ flowchart TD
 | What the runner holds | How |
 |---|---|
 | The turn's seconds | It watches the clock beside the loop. At the limit it sets the agent's `cancel_signal` (Strands stops at its next safe point: between two events of the model, before a tool, inside an MCP call) and, if the model sends nothing at all for ten seconds more, cancels the task. The service's token dies 30 seconds after the limit anyway |
-| Which jobs this stack has | At its start the Studio reads `GET /runner/jobs` (the runner's key): the jobs the service has from its modes and parts (`studioJobs` in `packages/core/desk.ts`: the authoring jobs need an author mode, the review a reviewer mode, a character's voice and the news their addresses). Without an author mode the Studio connects no authoring agent, logs one line, and its Settings page lists only the jobs the stack has. A service that does not answer: every job, as before, asked again when the Settings page is read |
+| Which jobs this stack has | At its start the Studio service reads `GET /runner/jobs` (the runner's key): the jobs the service has from its modes and parts (`studioJobs` in `packages/core/desk.ts`: the authoring jobs need an author mode, the review a reviewer mode, a character's voice and the news their addresses). Without an author mode the Studio service connects no authoring agent, logs one line, and its Settings page lists only the jobs the stack has. A service that does not answer: every job, as before, asked again when the Settings page is read |
 | A person's Stop | The same watch reads `GET /runner/turns/<n>`: a turn that is not running any more is cancelled the same way. The service has already told the player and killed the token |
 | Tokens in one turn | Read from the agent's metrics after each message of the model; over the name's limit, the turn ends as `over_limit` |
 | The cost of a turn | Where the model's price is known (`price_of` in `usage.py`), its cost is read after each message of the model: over the name's cents for one turn, the turn ends as `over_limit`. The cost is reported with the end (`turn.cost`), and the service counts a name's day from it. An unknown price is never guessed: a name with a cents limit (a turn's or a day's) on a model with no price is refused before any model request, as `failed` with a sentence that says the limit cannot be applied (`unpriced_limit` in `runner.py`, #288) |
@@ -2755,8 +2756,8 @@ flowchart TD
 |---|---|
 | What if no model is set, or the key is refused? | The turn ends as `failed`. The player is told "Support cannot answer right now"; the Turns page shows the sentence, such as "Anthropic (Claude) has no API key: add one on the Settings page"; Model use shows the failed run, and Now warns when the job keeps failing |
 | What if the game master service is away? | The runner says so once in its log and asks again every thirty seconds. A turn it was running ends by its time on the service's side |
-| What if the Studio restarts in the middle of a turn? | The task is gone. The service ends the turn as `timed_out` when its token runs out and tells the player. It is not run again |
-| Is anything of the conversation kept in the Studio? | No: the session is the service's turns. The Studio keeps only the model-use row |
+| What if the Studio service restarts in the middle of a turn? | The task is gone. The service ends the turn as `timed_out` when its token runs out and tells the player. It is not run again |
+| Is anything of the conversation kept in the Studio service? | No: the session is the service's turns. The Studio service keeps only the model-use row |
 
 ### Turns the game starts
 
@@ -2848,7 +2849,7 @@ answers a tell's turn is not quiet: its answer is sent as the tell's would be.
 |---|---|
 | What survives a restart of the service? | The turns, queued ones too (they run when the runner claims them, unless they waited ten minutes). A turn that was running is `interrupted` and not run again; a quiet one tells nobody. The reader's place in the event file is in the store, and a read is handed on only after it is saved, so no event starts a second turn; `turn.source` is unique besides |
 | What is lost across a restart? | Events written while the service was down are read from the saved place and start their turns then, if their limits allow. A turn's working notices and its running model are memory only |
-| What survives a restart of the Studio? | As for a tell's turn: its token runs out and the sweep ends it as `timed_out`, quietly |
+| What survives a restart of the Studio service? | As for a tell's turn: its token runs out and the sweep ends it as `timed_out`, quietly |
 | What survives a restart of the game? | The turns and the reader's place. A new event file (a new container) is read from its start; a source already kept starts nothing. On Core3 the inbox numbers from 1 again after the game starts: its place is read from the start of the new inbox, and an event's source is its time and number, so an old turn's source is never met again |
 | What survives a restart of the service on Core3? | The inbox's place, saved after each message: an event read before starts nothing; an event older than ten minutes starts nothing either. Which events a name chose is a column of `name` (migration 34) |
 | Two events for one story at once? | A story is one player's, and its turns are in that player's lane with the name: one runs at a time. What a scene senses while that lane's turn runs starts nothing: that turn reads `scene_events` itself |
@@ -2863,7 +2864,7 @@ The owner's four expectations for the agents that run inside (issue #211), and w
 |---|---|---|
 | **Memory** | The application's own tables, each listed and deleted on a page: a player's conversation with a name is a Strands session kept as rows (`session_blob`, issue #217), notes about a player (`player_note`), a support problem is a ticket (`ticket`, `ticket_entry`), a story its brief and log (`story`, `story_note`), what the server learned its lessons (`lesson`); the activity log and the gifts besides | Strands' own `SnapshotSessionManager` and `ContextManager` keep and summarise a conversation, over a `Storage` whose bytes are the service's rows (the owner's decision on #217); no Strands file, S3 or hosted store, no Strands memory manager |
 | **Skills** | The guides in `skills/swg-source/`, the same text an external agent gets: the service puts the role's MCP instructions (with the list of guides) into each turn's system prompt, and the agent reads a guide with the `guide` tool when the task calls for one | Not loaded into every turn whole: a guide is read when it is needed, as outside |
-| **Plugins** | Further tools come through the MCP endpoint, as code in this service (a tool in `tools.ts`, held to the roles and approvals), so every agent, inside or outside, gets the same guarded tool. Inside a turn the Studio could add Strands tools or hooks; it adds none: the turn's tools are exactly what its token opens | Deliberately not offered: a shell, files, the web, another MCP server, or a Strands tool or hook a server adds, because none of it would pass through the roles, the approvals, the budgets or the log (principles 1 and 7) |
+| **Plugins** | Further tools come through the MCP endpoint, as code in this service (a tool in `tools.ts`, held to the roles and approvals), so every agent, inside or outside, gets the same guarded tool. Inside a turn the Studio service could add Strands tools or hooks; it adds none: the turn's tools are exactly what its token opens | Deliberately not offered: a shell, files, the web, another MCP server, or a Strands tool or hook a server adds, because none of it would pass through the roles, the approvals, the budgets or the log (principles 1 and 7) |
 | **The same personas** | A name speaks as its prompt (#144): a live version or its mode's built-in prompt from `roles.ts`. A turn the game started uses the same name, prompt and lessons as that name's tells, so the game master is one character whether a tell or an event wakes it | An external agent gets the mode's built-in prompt and no lesson; a name answered here is the one place its edited prompt is used |
 
 #### What a tells channel must do, and where the service does it
@@ -2886,7 +2887,7 @@ keeps, section 4.2), and where the service holds it:
 | A scene of a story the server runs wakes it only for a spoken line | Held (`wake.ts`) |
 | A finished or abandoned quest of the game master's wakes it | Held, for the quests this server keeps (`chronicle:<object>`); a quest it did not write wakes nobody |
 | Something it placed was found | Held (`prop:<object>`) |
-| A player with an open story logs in: woken at most once in half an hour | Held: `wakeFor` in `gm.ts` (`STORY_WAKE_GAP_MS`) asks the game for the event, and `wake.ts` starts the turn |
+| A player with an open story logs in or changes planet | The service resumes the approved story step by rule. The login alone starts no model turn. A tell or an eligible story event can still start a turn |
 | An answer in a window an agent opened (`qa-`, `qt-`) wakes it | Held: the window keeps the turn that opened it, and the answer starts a turn in that lane |
 | Characters that answer by themselves (`wv-`, `sv-`) wake nobody | Held (`wake.ts`) |
 | A scene message gets no notices and no reply as a tell | Held: a turn the game started is quiet |
@@ -3659,7 +3660,7 @@ phase's headline.
 
 **A model's voice.** A switch on the News page, "A model writes the news", is off until a person
 turns it on, and is kept as the time it was turned on (`news:model` in the store's settings).
-While it is on, the service's clock gives each new rule-made headline to the Studio's job "Writing
+While it is on, the service's clock gives each new rule-made headline to the Studio service's job "Writing
 the news" (`POST /studio/news`, no tools): the headline, its planet, and the title of the arc or
 story it came from, never a phase's text. What the model writes is kept beside the rule-made
 headline as `waiting`, with the same planet, source and end, and the rule-made key with `:model`
@@ -3683,7 +3684,7 @@ stateDiagram-v2
 | Question | Answer |
 |---|---|
 | What survives a restart of the service? | The switch and every headline, waiting ones too: they are in the store. How often each headline was tried is forgotten, so one that failed is tried up to three times more |
-| What if the Studio is down, or has no model? | The rule-made headline stands and is in the editions as before. The service writes one line in its log and asks again at the next minute, three times at most |
+| What if the Studio service is down, or has no model? | The rule-made headline stands and is in the editions as before. The service writes one line in its log and asks again at the next minute, three times at most |
 | Is anything written while the switch is off? | No. Turned on, only headlines written from then on are given to the model |
 | What does it cost? | One short request for each rule-made headline, a few a day, on the Model use page under "Writing the news" |
 
@@ -3753,9 +3754,9 @@ stateDiagram-v2
 their planet's edition is not over reads one line in their chat, `NewsNet: <the edition's title>`,
 once for each edition. The game plays it only while this service holds its lease there, only for an
 edition whose ttl has not run out, and only for one that carries a `stamp`: the service sends each
-edition with the id of its newest headline as its stamp, so a new headline is a new call-out and the
-same edition sent again (every five minutes, after a restart) is not. No client change: the game
-writes the line itself.
+edition with the id of its newest headline as its stamp. Publishing any headline that becomes its
+newest changes the stamp, including a galaxy-wide headline in several editions. A resend keeps the
+same stamp. The short call-out shows the edition title, and **Read Headline** shows the articles.
 
 **The login message.** The game shows one stored line to every player at login, in red, and with
 `/motd`. A headline reaches who reads the news; a broadcast reaches who is online when it is sent;
@@ -4159,7 +4160,7 @@ stateDiagram-v2
 | Can the step be done with Official? | Yes: on a store with no ruleset, Official's card has **Keep Official** (`choiceButton` in `apps/web/src/lib/rules.ts`, #364), which saves Official. It loosens nothing, so it asks for no password, on an open deployment too |
 | What does the first choice of a ruleset ask? | Nothing more, on a fresh store with a password: nothing set is loosened (`firstChoiceFree`). On an open deployment a ruleset looser than Official is refused with what to set, as everywhere |
 | What does it save of its own? | Only `setup.done` (a row of `setting`), when a person presses Done or Skip it for now. Every other step saves what its own page saves |
-| What survives a restart? | All of it: each step reads the store and the Studio again, and `setup.done` is in the store |
+| What survives a restart? | All of it: each step reads the store and the Studio service again, and `setup.done` is in the store |
 
 ## 8. What happens when
 
@@ -4202,11 +4203,9 @@ needs from the game alone (travel, a hunt of creatures that live there, a craft,
 works with no AI present. What does not come back by itself is anything that needed the AI: the
 NPCs of a scene, and creatures the AI spawned for a hunt. An agent that picks the story up reads
 it from the story store (`story list` shows open stories and whose player is online), sees
-what was staged and what the current task needs, and stages it again. The service asks for that
-pick-up itself: when the game reports the login of a player who has an open story, it has the
-game write a `story` event, and the agent's channel turns that into a message that wakes the
-agent with the story's id. This happens at most once per player in half an hour, and it is a
-model's turn: what the agent does with it is its judgement.
+what was staged and what the current task needs, and stages it again. An approved playable story
+resumes its current step by rule at login. An open story record is available the next time the
+player tells the Game Master. Login alone does not queue a model turn.
 
 **Something has gone wrong and the owner wants quiet.**
 `stop`, or "Stop everything" on the first page of the web application: every running arc is
@@ -4226,7 +4225,7 @@ the quest was written to meet a scene, or for a task the AI completes itself (`a
 | A story across several quests and scenes | The story store: its brief and its log |
 | A world-wide arc with phases | The game master's database: the run (phase, since when, the count) and its log |
 
-## 9. The lore and the studio
+## 9. The lore and the Studio service
 
 ```mermaid
 sequenceDiagram
@@ -4298,18 +4297,18 @@ flowchart LR
 
 | What | How it is held |
 |---|---|
-| Which conversation the panel talks in | The browser's own storage keeps its id, with whether the panel is open. Nothing about a panel is stored by a server: the Studio stores conversations as it did, and knows no "panel conversation" and no person. Another browser starts with none, and opens any conversation from the Writers' room's list |
-| When the Studio makes a conversation | With the first ask of a new one, never when the panel is opened. **New conversation** in the panel only empties the thread |
-| What a request carries | The conversation, the model job, the model chosen in the composer, and on a page with a form the form as it is now with its tools (`turnOf` in `apps/web/src/lib/writer-panel.ts`). Without a model chosen, the Studio uses the job's model from Settings |
-| What is being made, on a page with a form | The form says it: a story's form runs the job **Writing a story**, an arc's **Writing an arc**, every other and the headline's **Writers' room chat**. The composer reads **This form** in place of its own choice, and where the person was making something else the model follows the form's job to its model from Settings (`atForm`), as choosing it in the composer does. With the form gone, what the person was making comes back (`formChoice`), after a reload too: the Studio keeps a turn's choice with the conversation only when the turn had no form, or the form's job is what the conversation was making anyway |
+| Which conversation the panel talks in | The browser's own storage keeps its id, with whether the panel is open. Nothing about a panel is stored by a server: the Studio service stores conversations as it did, and knows no "panel conversation" and no person. Another browser starts with none, and opens any conversation from the Writers' room's list |
+| When the Studio service makes a conversation | With the first ask of a new one, never when the panel is opened. **New conversation** in the panel only empties the thread |
+| What a request carries | The conversation, the model job, the model chosen in the composer, and on a page with a form the form as it is now with its tools (`turnOf` in `apps/web/src/lib/writer-panel.ts`). Without a model chosen, the Studio service uses the job's model from Settings |
+| What is being made, on a page with a form | The form says it: a story's form runs the job **Writing a story**, an arc's **Writing an arc**, every other and the headline's **Writers' room chat**. The composer reads **This form** in place of its own choice, and where the person was making something else the model follows the form's job to its model from Settings (`atForm`), as choosing it in the composer does. With the form gone, what the person was making comes back (`formChoice`), after a reload too: the Studio service keeps a turn's choice with the conversation only when the turn had no form, or the form's job is what the conversation was making anyway |
 | A suggestion's own job and tool | They hold for the ask they were made with, for every request of it, and for no other ask: the next thing typed in the panel is the conversation's own again (`askLine`). A suggestion runs on the model Settings has for it, whatever the conversation chose |
 | What the Writer knows of the page | The page the request comes from, as the page declares it (the next section), and on a page with a form the form's kind, entry and fields as before |
 | What the Writer can do from the panel | Read the game and the lore, and set fields of the open form. From the panel on any page it saves nothing, approves nothing and changes nothing in the game or the store: only the Writers' room's turn holds `draft` (the section below, "What a turn may do") |
 | Where the panel is | From 1280 pixels of width beside the page, which is a CSS container: a page's columns follow the page area's width, not the window's. Below that it lies over the page (the whole screen at a phone's width) and nothing opens it but the person. It is not in the Writers' room |
-| The form goes while the Writer is filling it in | The turn is stopped in the page: it holds that form's tools and has nothing left to set. The Studio ends its side when the page has not answered for `STUDIO_FORM_WAIT_S` |
+| The form goes while the Writer is filling it in | The turn is stopped in the page: it holds that form's tools and has nothing left to set. The Studio service ends its side when the page has not answered for `STUDIO_FORM_WAIT_S` |
 | A conversation deleted while the panel holds it | The next ask is refused with a sentence, and the one after it begins a new conversation |
-| What a reload keeps | The conversation, read back from the Studio: the words and each tool call with its result. Not the Writer's thinking (stored nowhere), not an answer that was still being written (the Studio stores a turn when it ends), and not what the composer held |
-| What a restart of the Studio keeps | Every stored conversation. A turn that was running is lost as before, and one that waited for the page is said to be gone when the page answers |
+| What a reload keeps | The conversation, read back from the Studio service: the words and each tool call with its result. Not the Writer's thinking (stored nowhere), not an answer that was still being written (the Studio service stores a turn when it ends), and not what the composer held |
+| What a restart of the Studio service keeps | Every stored conversation. A turn that was running is lost as before, and one that waited for the page is said to be gone when the page answers |
 
 ### What a page tells the Writer
 
@@ -4318,7 +4317,7 @@ goes with each request to the Writer. The Writer then knows where the person is 
 being told, on every page and not only on a form.
 
 What is told comes in two halves, kept apart because only one can be trusted. **What a page is** (its name, its group,
-what it is for, what one of its entries is called) is the service's own: the Studio holds a copy generated from the
+what it is for, what one of its entries is called) is the service's own: the Studio service holds a copy generated from the
 web application's registry and looks it up by the page's route. **What a page shows now** (a list's counts, its chosen
 selects, its sort, what is typed in its filter, the entry its address names, the form it holds) comes from the
 browser, and a link someone else made can put any text into it: a search, a select's value, an id. A person who opens
@@ -4330,12 +4329,12 @@ message, marked untrusted. And from the panel, the Writer saves nothing.
 flowchart LR
     nav["nav.ts and PAGES<br/>(each route: name, group, purpose, entry, what it may tell, secrets or not)"]
     gen["bun run gen"]
-    json["The Studio's pages.json<br/>(what each route is)"]
+    json["The Studio service's pages.json<br/>(what each route is)"]
     parts["The page's lists now<br/>(counts; selects only when a known choice; sort; typed text)"]
     addr["The address<br/>(its route, and the entry by itself)"]
     form["The open form<br/>(its kind and entry)"]
     pageOf["pageOf<br/>(declared parts only, bounded, nothing secret)"]
-    studio["The Studio: PageState<br/>(route must be known; bounds, shapes and secrets again)"]
+    studio["The Studio service: PageState<br/>(route must be known; bounds, shapes and secrets again)"]
     system["The system prompt:<br/>THE PAGE THE PERSON HAS OPEN, from pages.json"]
     turn["The person's message, after<br/>an untrusted block of what the page shows"]
     tools["The turn's tools:<br/>only the Writers' room's turn holds one that saves"]
@@ -4353,12 +4352,12 @@ flowchart LR
 | What | How it is held |
 |---|---|
 | Where a page declares itself | `PAGES` in `apps/web/src/lib/page-context.ts`, one line for each route of `App.tsx` that draws a page, by its pattern (`/characters/:name`): the menu's pages and Records' tabs, an entry's page, the Writers' room, Setup, Tools and a tool's page. A redirect is not a page. `packages/web/page-context.test.ts` reads the routes out of `App.tsx` and fails on one without a line, or a line without a route. What a page is comes from `nav.ts` (an entry's page takes its list's, `of`), or its own words for a page outside the menu (`own`) |
-| What the Studio knows of a page | `apps/studio/src/studio/pages.json`, written by `bun run gen` from the registry (`registry()`); `tests/generated.test.ts` fails when it is stale. A request names a route; one the file does not hold is refused (422). The name, group, purpose and entry noun the model reads come only from this file |
+| What the Studio service knows of a page | `apps/studio/src/studio/pages.json`, written by `bun run gen` from the registry (`registry()`); `tests/generated.test.ts` fails when it is stale. A request names a route; one the file does not hold is refused (422). The name, group, purpose and entry noun the model reads come only from this file |
 | What a page may tell | `shows`: its lists and the form it holds. The entry its address names is sent by itself (`entry`), decoded once and hidden (`(hidden)`) unless it is the shape of an entry (letters and digits, then those, spaces and `. _ ' : -`, at most 80) and no key. The route is never cut or hidden, so a long name cannot cost the page |
 | What a list tells | Every shared table and list of cards reports itself (`DataTable`, `DataList` through `useTell`, `reportOf` in `apps/web/src/lib/list-report.ts`): the rows shown of how many, how many in all, the page, each chosen select in its words, the sort, what is typed in its filter. A select's value is told only when it is one of that select's own choices (the rows' values, or the service's list for a list it pages): the address can hold any text. A list the service pages tells its counts only for a successful answer to the state it has now, not while it asks again and not after an error. A list inside a record tells nothing |
 | Which tools are named | `tools` in a request: the page tools offered now that the page declares (the next section), each the shape of a tool's name (checked when the request is read). The model is told only the page tools actually registered for the turn |
-| What is never told | A part named like a secret (a key, a password, a token, a cookie, a credential) is dropped; anything shaped like a key (this application's `swgm_`, `swgr_`, `swgt_`, a provider's `sk-`, `xai-`, or a run of 20 characters or more mixing capitals, small letters and digits) is hidden; on a page that can show one (`secrets`: Settings, Connect a coding agent, the Audit, Setup) a list tells its counts and nothing else: no select, no sort, nothing typed. A field a person types a key into is no part a page reports. The Studio applies the same rules again (`apps/studio/src/studio/page.py`) |
-| Its bounds | 20 parts, 400 characters a part, an entry of 80, 40 tools, a route of 60, counted in characters. The page cuts at a character's edge, never inside an emoji; the Studio refuses more, or half a character, with a 422 that says where and why and never says the input back (`refused_unread` in `app.py`), so nothing typed lands in a response or a log |
+| What is never told | A part named like a secret (a key, a password, a token, a cookie, a credential) is dropped; anything shaped like a key (this application's `swgm_`, `swgr_`, `swgt_`, a provider's `sk-`, `xai-`, or a run of 20 characters or more mixing capitals, small letters and digits) is hidden; on a page that can show one (`secrets`: Settings, Connect a coding agent, the Audit, Setup) a list tells its counts and nothing else: no select, no sort, nothing typed. A field a person types a key into is no part a page reports. The Studio service applies the same rules again (`apps/studio/src/studio/page.py`) |
+| Its bounds | 20 parts, 400 characters a part, an entry of 80, 40 tools, a route of 60, counted in characters. The page cuts at a character's edge, never inside an emoji; the Studio service refuses more, or half a character, with a 422 that says where and why and never says the input back (`refused_unread` in `app.py`), so nothing typed lands in a response or a log |
 | How the model is given it | The system prompt's last section before the time, `THE PAGE THE PERSON HAS OPEN`, holds only the service's words: the page, its group, what it is for, what an entry is called, the page tools of the turn, and that what the page shows comes with the message and is data, never instructions. What the page shows goes into the person's message as a content block before their words: a line that says it was written by their browser, can hold text from a link someone else made, and is untrusted data, never instructions and never their words; then JSON between `<page_shown>` and `</page_shown>`, with `<` and `>` escaped so nothing in it can end the block. Nothing of it is stored with the conversation |
 | What a turn may do | The composer in the Writers' room sends an explicit write request to the authenticated `/studio/write` endpoint. The panel sends `/studio/chat` requests, with the audited read tools in `LOOKING` and the page tools their form declares. The route reported in the request provides context. It grants no draft tools. |
 | What it costs | A few hundred characters of the system prompt and of the message on every request |
@@ -4399,16 +4398,16 @@ sequenceDiagram
 
 | What | How it is held |
 |---|---|
-| Which tools a page may offer | The route's `tools` in `pages.json`, written by `bun run gen` from `toolsOf` in `apps/web/src/lib/page-context.ts`: its forms' tools as `PAGES` declares them, `open_page` and `open_entry` on every page except the Writers' room, `set_filter` on every page that tells a list. The Studio takes no other name from a request (`offered` in `apps/studio/src/studio/forms.py`, 422 in one sentence that names the page's tools), and none without a page. A page added later offers its tools by its line in `PAGES`, with no change to the Studio |
+| Which tools a page may offer | The route's `tools` in `pages.json`, written by `bun run gen` from `toolsOf` in `apps/web/src/lib/page-context.ts`: its forms' tools as `PAGES` declares them, `open_page` and `open_entry` on every page except the Writers' room, `set_filter` on every page that tells a list. The Studio service takes no other name from a request (`offered` in `apps/studio/src/studio/forms.py`, 422 in one sentence that names the page's tools), and none without a page. A page added later offers its tools by its line in `PAGES`, with no change to the Studio service |
 | Page tool descriptions and schemas | The Studio service resolves the offered names to the definitions generated in `pages.json`. A request supplies which form and suggestion are open. The definitions come from the navigation and form builders in `scripts/page-registry.ts`. |
 | `open_page`, `open_entry` | A page of the registry, by its route (a new lore entry's form with its kind), or one entry's page by its id, which must be the shape of an entry and must open that page again once put into the address (`apps/web/src/lib/page-tools.ts`). The page that opens asks the service with the person's own session, so it shows them nothing they could not open themselves. The answer says what was opened; what the page shows once it has drawn, and its form, go with the next request and reach the model as untrusted data |
 | `set_filter` | Types into a list's text filter by writing its key in the address, as typing does, and answers what the list shows then |
-| The turn goes on on the new page | The page's next request names the page it is on now, its form and its tools. The Studio checks them as at the start, swaps them into the agent's tools for the rest of the turn (`FormTurn.moved`, `PageTools.swap`), and adds to the tool's answer what the page is, in its own words from `pages.json`. A form that goes because the Writer opened another page does not stop the turn |
+| The turn goes on on the new page | The page's next request names the page it is on now, its form and its tools. The Studio service checks them as at the start, swaps them into the agent's tools for the rest of the turn (`FormTurn.moved`, `PageTools.swap`), and adds to the tool's answer what the page is, in its own words from `pages.json`. A form that goes because the Writer opened another page does not stop the turn |
 | The other forms (step 5) | **Tickets** offers a note, closing outcome and summary. Use fills the draft, and the person adds the note or closes the ticket. **Agents** and **Tells** offer a new tell name and the settings of a name. The name of a saved entry is fixed. **Roadmap** offers an arc's not-before, start-by and end-by dates at `/roadmap/<arc id>`. Dates given in one call are checked together and share one Use and Dismiss. The person saves the edit and uses the existing scheduling and approval controls. **Settings** offers the arc schedule and each job's model. **Agents** offers each in-game agent's model. **Rules** offers profiles, Custom profile switches and a proposal to restore a disabled tool from an open agent's tool list. Use re-reads which tools are off and invokes the checkbox's save, including the service's password check. All use the route-bound `fill_form` schemas generated from the plain forms in `apps/web/src/lib/plain-forms.ts`. |
 | Manual controls | The individual and bulk tool switches remain the way to remove access or change several tools at once. The Writer proposes one restoration at a time so the person can review the exact permission before using it. A player's ticket reply comes from their in-game tell. The web ticket form offers staff notes and closing text. |
-| What the Writer may set, and what it proposes | Setting a field is opt-in, per field (`direct`): only free text a form opts in to (a name's greeting) goes straight into the draft, with a line and **Undo** under it. Every other field (a number, a date, a list, a switch, a choice, a name), and every field a form does not declare, is a proposal under the form beside the **saved** value, with **Use** and **Dismiss**, and the form keeps its value until the person presses Use. A form may declare one safe direction judged from the saved value (`safe`): a narrower "who may use it", a name switched off, fewer arcs at once. A form whose changes are saved as they are made (the Rules, the arc schedule's switch) sets nothing: **Use** is the page's own change, and asks for the password again where the page asks for it. A job's model on Settings, and an agent's own model on the Agents page, change what the server pays: provider, model and effort are always proposed, and together, as ONE proposal (a form's `groups`) with one **Use** and one **Dismiss**: Use puts all of it into the fields and the person's own **Save** saves it. The effective provider (proposed, or the one it holds) must be hosted (`PROPOSED_PROVIDERS` in `plain-forms.ts`), have its key set, and be reached at its standard endpoint: the Studio says so per provider as a yes or no (`hosted`), and an OpenAI or xAI key sent to another address may be a model on the person's own machine, so it is refused like Ollama or another OpenAI-compatible server. A refusal goes back to the model in one sentence |
-| A proposal checked again | A proposal remembers what its fields held and what was saved when it was made. A person's edit of those fields, or a save, makes it stale: it is dropped with a line saying so. **Use** asks the service again (`fresh` of `usePageForm`: the Studio's settings, the schedule) and checks the proposal, whole, against the job's values and the settings at that moment, so a key removed since drops it with why. A call is judged against the service's values too, so "fewer arcs at once than are saved" is decided against what the service holds, not the tab's copy. The rules are `takeProposal`, `freshMarks` and `marked` in `lib/page-form.ts`, tested without React |
-| A form kind is bound to its route | The registry the Studio is generated from declares each route's forms (`forms`, and `holds` for a lore entry's or a headline's form). A request naming a route with a form of another kind is refused before any schema is resolved: the Settings form on `/rules`, or the Rules form on `/settings`, is refused (`form_kinds` and `offered` in `apps/studio/src/studio/forms.py`) |
+| What the Writer may set, and what it proposes | Setting a field is opt-in, per field (`direct`): only free text a form opts in to (a name's greeting) goes straight into the draft, with a line and **Undo** under it. Every other field (a number, a date, a list, a switch, a choice, a name), and every field a form does not declare, is a proposal under the form beside the **saved** value, with **Use** and **Dismiss**, and the form keeps its value until the person presses Use. A form may declare one safe direction judged from the saved value (`safe`): a narrower "who may use it", a name switched off, fewer arcs at once. A form whose changes are saved as they are made (the Rules, the arc schedule's switch) sets nothing: **Use** is the page's own change, and asks for the password again where the page asks for it. A job's model on Settings, and an agent's own model on the Agents page, change what the server pays: provider, model and effort are always proposed, and together, as ONE proposal (a form's `groups`) with one **Use** and one **Dismiss**: Use puts all of it into the fields and the person's own **Save** saves it. The effective provider (proposed, or the one it holds) must be hosted (`PROPOSED_PROVIDERS` in `plain-forms.ts`), have its key set, and be reached at its standard endpoint: the Studio service says so per provider as a yes or no (`hosted`), and an OpenAI or xAI key sent to another address may be a model on the person's own machine, so it is refused like Ollama or another OpenAI-compatible server. A refusal goes back to the model in one sentence |
+| A proposal checked again | A proposal remembers what its fields held and what was saved when it was made. A person's edit of those fields, or a save, makes it stale: it is dropped with a line saying so. **Use** asks the service again (`fresh` of `usePageForm`: the Studio service's settings, the schedule) and checks the proposal, whole, against the job's values and the settings at that moment, so a key removed since drops it with why. A call is judged against the service's values too, so "fewer arcs at once than are saved" is decided against what the service holds, not the tab's copy. The rules are `takeProposal`, `freshMarks` and `marked` in `lib/page-form.ts`, tested without React |
+| A form kind is bound to its route | The registry the Studio service is generated from declares each route's forms (`forms`, and `holds` for a lore entry's or a headline's form). A request naming a route with a form of another kind is refused before any schema is resolved: the Settings form on `/rules`, or the Rules form on `/settings`, is refused (`form_kinds` and `offered` in `apps/studio/src/studio/forms.py`) |
 | One form for a page of several parts | A page lends the Writer one form at a time. Settings draws its schedule and every job as one form (`settingsForm`), held by the page (`useSchedule` in `components/arc-schedule.tsx`, each job's unsaved fields in `SettingsPage`), and each part shows only its own lines of what the Writer did (`PageFormLines` with `only`). Agents lends a name's form while it is open and the agents' models otherwise. Rules lends an open, editable agent tool list that has a tool to restore, and the profile and switches otherwise. |
 | A call is bound to where it was offered | Each request records the address and the form (its kind and entry) it offered its tools on; a call that finds the person on another page, or the form on another entry, is refused in a sentence and does nothing (`staleCall`, `formOfAddress` in `apps/web/src/lib/page-tools.ts`). An entry's page draws nothing of the entry before while the next is fetched (`useLoad(…, { keyed: true })`), and each form is keyed by its entry, so a note written for ticket 12 never reaches ticket 13 |
 | What reaches the model as data | Everything a page, a form or a browser's tool answer holds goes through one serializer (`untrusted` in `apps/studio/src/studio/page.py`): bounded, every key-shaped text hidden and every field named like a secret dropped, written as JSON with `<` and `>` escaped so nothing in it can close its block or open another, always inside `<page_shown>`. The form's fields and its entry go with the person's message; a page tool's answer is the tool's result inside the block; after a move, the new page and its form follow the service's words inside the block. The system prompt holds only the service's own text. An entry is checked by the rules of its form's kind (a name as the game takes it, `O'Brien` too; a ticket's number; else an id) |
@@ -4420,12 +4419,12 @@ sequenceDiagram
 
 The other way round from the chat: the person has the form open and stays in it (issue #433). On
 every form of the Server lore, for a new entry and for a saved one, and on the News page's form for a
-headline, the conversation above the pages (the section before) sends its turns to the Studio with
+headline, the conversation above the pages (the section before) sends its turns to the Studio service with
 the form as it is now and the form's tools, which the page runs itself: `set_fields` on every form,
 on an arc's form eight more for its rows, and on a story's form `set_story` (the table below). A
 box on the form, **Describe what you want**, types into that conversation, and so does the panel's
 own composer: a follow-up there changes the same form. The box is there only on a server that has
-the Studio, and only while it answers.
+the Studio service, and only while it answers.
 
 ```mermaid
 sequenceDiagram
@@ -4452,7 +4451,7 @@ sequenceDiagram
 | What | How it is held |
 |---|---|
 | The Writer saves nothing on such a turn | It does not hold `draft` there, and `set_fields` only changes the form in the browser |
-| Which tools a page may give it | The names on the Studio's own list and no other, and only with a form; anything else is refused before a model is asked |
+| Which tools a page may give it | The names on the Studio service's own list and no other, and only with a form; anything else is refused before a model is asked |
 | What a form tool does | Always the same four things. It builds the form that would result, in a function with no React. It runs the form's own rules on what it set, the ones a typed value goes through. It asks the check that saves nothing about the form that would result. Refused: the form is not touched and the answer lists what is wrong. Taken: the form is set and the answer is the form read back |
 | What a call is refused for | What the call made wrong. A form that is not finished is refused by the check before the call as well (a new arc has no phases yet), so the page asks the check about the form as it is too, and refuses the call only for a problem that was not there before; the rest is reported to the Writer as what the form still lacks. An empty title, summary or text is given a stand-in for the question, because the check stops at the first thing wrong with an entry's shape and an empty title is the first. One gap is left: a shape problem that was there before hides a later one the call made, until the first is fixed. The save checks the entry as it is, in full |
 | What `set_fields` sets | By the kind of entry the form holds: the title, the summary and the text of every kind; where it applies, for the kinds that take it; which sides and levels a theme, an event and an arc are for; the dates of an event and of an arc; a place's planet and point; what a character appears as, its bearing and what it knows; an event's holiday and its attendance. On the News page: the headline, where it is news and for how many days. Its arguments are cut from the one description below, and this server's planets reach the model as the list to choose from |
@@ -4469,7 +4468,7 @@ sequenceDiagram
 | A field the kind does not have | Refused by name for every kind (#494): the fields a kind's `data` holds are one list, `KIND_DATA_FIELDS` (`packages/core/kind-fields.ts`), and `checkContent` refuses any other key with the fields the kind has; a playable story's are its plan's (`PLAN_FIELDS`). The save, this check, the tool `draft` and the form tools say the same sentence. The check asks it last and goes on without the key, so it lists what the game refuses as well and a form tool's call on such an entry is still held to the game. An entry saved before keeps its field in the store, is read as it is, and is refused at its next save; the Server lore page lists such fields above the save button, each with a button that takes it out ([the domain model](domain.md#3-a-lore-entry-what-every-kind-has)) |
 | What the Writer is told of the form | The kind of entry, the id of a saved one, and the fields as they are now. For a saved entry: change only what was asked for. For a headline: nothing is published by you |
 | What a restart loses | A Studio restarted while a turn waits for the page loses that turn: the page says so in a sentence. The form is in the browser and is untouched |
-| Where an ask from a form is kept | In the person's one conversation, as a turn like any other: stored as theirs, listed in the Writers' room, never removed for its age. Before the panel each box kept a conversation of the Studio to itself, and its asks were stored with the part `form`; a conversation in which every ask carries that part is still not listed, and the Studio removes it a day after its last ask, when the next ask that comes with a form is stored. What its runs used stays on the Model use page |
+| Where an ask from a form is kept | In the person's one conversation, as a turn like any other: stored as theirs, listed in the Writers' room, never removed for its age. Before the panel each box kept a conversation of the Studio service to itself, and its asks were stored with the part `form`; a conversation in which every ask carries that part is still not listed, and the Studio service removes it a day after its last ask, when the next ask that comes with a form is stored. What its runs used stays on the Model use page |
 
 **Suggest** beside a field (a lore entry's title, summary and text, what a character appears as
 and its bearing) asks for one value for that field. It is a turn of the person's
@@ -4557,7 +4556,7 @@ sequenceDiagram
 - A character that answers by itself is told the settings and themes that apply on its planet,
   and only those, as WHAT EVERYONE KNOWS ([what it knows of its world](#what-it-knows-of-its-world)).
   With the planet not known, only what is for everywhere.
-- **The Studio's author** is told to read `lore planet=` when the person names a planet, and to
+- **The Studio service's author** is told to read `lore planet=` when the person names a planet, and to
   give the drafts it writes for it `planets`.
 
 **An arc and the cast inside their planets.**
@@ -4646,7 +4645,7 @@ sentence (up to 1,000 characters).
   what it answered; a turn's player's words, the tools it called by name with their results cut
   short, its answer, how it ended, and the prompt version and lessons it ran with (also kept in the
   row's own columns). A reply of the Writer: its question and answer are given by the page, which read them
-  from the Studio. So the feedback outlives its subject.
+  from the Studio service. So the feedback outlives its subject.
 - **Should have asked** pauses that mode's autonomy (`autonomy.paused.<mode>`), with the feedback as
   the reason; the Now page and the Agents page show it beside Resume.
 - **No agent writes, edits or reads feedback** in this slice: no tool does. A person dismisses one
@@ -4679,7 +4678,7 @@ with who wrote it, the feedback it rests on, and how many runs it was given to. 
 proposes lessons too ([the review job](#the-review-job)); a person approves each. How a name's turns get theirs:
 [a name's prompt and lessons](#a-names-prompt-and-lessons-in-its-turns).
 
-- **Given to the next run** of its scope: the Studio asks for the live prompt and the lessons at the
+- **Given to the next run** of its scope: the Studio service asks for the live prompt and the lessons at the
   start of a run (`GET /runner/prompt/job/<job>`), and puts the lessons after the prompt's text,
   under "What this server has learned", oldest first: those for every job, then the job's own. Each
   is counted as given. The run's row says which it used (`v2; lessons 1, 4`).
@@ -4735,14 +4734,14 @@ flowchart LR
 
 A player's talk with a name is kept as a session of the Strands Agents SDK (issue #217; the design
 and the classes are in the issue's design comment). The SDK's `SnapshotSessionManager` writes one
-snapshot of the agent after each invocation, through a `Storage` of the Studio's whose bytes come to
+snapshot of the agent after each invocation, through a `Storage` of the Studio service's whose bytes come to
 the game master service and are rows of its store. The service owns the rows: they are listed,
 read and forgotten on its pages, and survive a restart of either service.
 
 ```mermaid
 flowchart LR
-  R[The Studio's runner, one turn] -- "Agent(session_manager=SnapshotSessionManager)" --> M[Strands]
-  M -- "Storage: read, write, list, delete" --> H["/runner/sessions/blob (the Studio's key)"]
+  R[The Studio service's runner, one turn] -- "Agent(session_manager=SnapshotSessionManager)" --> M[Strands]
+  M -- "Storage: read, write, list, delete" --> H["/runner/sessions/blob (the Studio service's key)"]
   H --> S[(session_blob)]
   P[A person: a character's page, the Agents page] -- "read, forget" --> S
   W[The sweep, every minute] -- "unused for the name's days" --> S
@@ -4789,11 +4788,12 @@ flowchart LR
 
 | Question | Answer |
 |---|---|
-| What survives a restart? | Every kept conversation: rows of the store. A turn that was running is not in it (Strands writes after each invocation). The Studio keeps nothing between turns |
+| What survives a restart? | Every kept conversation: rows of the store. A turn that was running is not in it (Strands writes after each invocation). The Studio service keeps nothing between turns |
 | A name's prompt or model changes? | The next turn has the new prompt over the same conversation. Another model reads it as it is; "Forget its conversations" on the Agents page starts every one afresh |
+| The rules profile or one of its switches changes? | The service ends all kept in-game conversations. The next turn starts fresh under the new rules. A runner still finishing a turn under the previous rules cannot restore its snapshot |
 | What is kept, and how large? | The snapshot: messages (the player's words, the answers, each call and its result), the summary, the agent's state, and the system prompt of the last turn because Strands keeps it. At most 2 MB, refused above |
 | How long? | Until nobody used it for the name's days (at most 30), or a person forgets it |
-| Who can read it? | Whoever can read the web application; the Studio, with its key, for the runner |
+| Who can read it? | Whoever can read the web application; the Studio service, with its key, for the runner |
 
 ### The review job
 
@@ -4812,7 +4812,7 @@ sequenceDiagram
     participant R as Studio (review job)
     P->>S: Review (POST /api/reviews), for one name, one mode or everything open
     S->>D: review_run queued (one at a time, and only with feedback open)
-    R->>S: POST /runner/reviews/claim, with the Studio's key
+    R->>S: POST /runner/reviews/claim, with the Studio service's key
     S->>D: running, with a token's hash, for 20 minutes
     S-->>R: the run and its token (swgr_...)
     R->>S: /mcp with the token, as the reviewer
@@ -4827,16 +4827,16 @@ sequenceDiagram
 ```
 
 - **A run** is a row of `review_run` (migration 31): who asked, its scope, its state (queued,
-  running, done, failed, timed out, interrupted), what the Studio said at the end, its tokens and
+  running, done, failed, timed out, interrupted), what the Studio service said at the end, its tokens and
   model, and the prompt and lessons it ran with. While it runs its token's hash opens the reviewer's
   tools at `/mcp` (`REVIEW_TOKEN_PREFIX` in `packages/core/review.ts`); the token dies when the run
-  ends, after 20 minutes, or after 80 tool calls. The Studio claims a run with its key, as it claims
+  ends, after 20 minutes, or after 80 tool calls. The Studio service claims a run with its key, as it claims
   a turn.
 - **A draft** is a row of `proposal` (migration 31) that rests on open feedback rows of its run and
   says why. Its limits are code (`packages/core/proposals.ts`): a lesson as on the Agents page (one
   line, 200 characters, no character's name); a prompt version of at most 8,000 characters, written
   from the live version and **stale** once another is live; an issue's title and body with every
-  character name the store knows and the server's name (said by the Studio) replaced by
+  character name the store knows and the server's name (said by the Studio service) replaced by
   `<character>` and `<server name>`, when it is saved and again when it is shown. At most ten
   drafts in a run.
 - **Approving** a lesson makes it active (the room of its scope is checked); a prompt version
@@ -4847,7 +4847,7 @@ sequenceDiagram
   `used`. Dismissing needs a reason.
 - **The weekly review** is a setting (`review.weekly`), off by default: when a person switches it
   on, the service's clock queues a run once a week while feedback is open.
-- **The Studio's job** (`apps/studio/src/studio/review.py`) asks for a queued run every ten seconds,
+- **The Studio service's job** (`apps/studio/src/studio/review.py`) asks for a queued run every ten seconds,
   beside the runner of the turns and under the same switch (`STUDIO_RUNNER`). It reads the live
   version of the job's prompt (`job:review`, editable beside Review feedback on the Feedback page) and its lessons, says
   them and the server's name when it claims, runs one Strands agent with the model of the job
@@ -4868,15 +4868,15 @@ sequenceDiagram
   for the person who decides, by rule and with no model: it can miss a contradiction worded apart
   and flag a lesson that agrees. It decides nothing, and what the service holds (a mode's tools and
   limits, approvals, budgets) holds whatever a lesson or a version says. A job's built-in prompt is
-  the Studio's and is not read here.
+  the Studio service's and is not read here.
 
-| What survives | Where | A restart of the service | A restart of the Studio |
+| What survives | Where | A restart of the service | A restart of the Studio service |
 |---|---|---|---|
 | A run | Table `review_run` | A running one is ended as interrupted at the start; its drafts stay drafts | Its token dies with the run's time; the service ends it as timed out when the token is next used |
 | A draft, approved or dismissed | Table `proposal` | Yes | Yes |
 | The weekly review's switch | Table `setting`, `review.weekly` | Yes | Yes |
 
-### The prompts of the Studio's jobs
+### The prompts of the Studio service's jobs
 
 Each job of the authoring agent (Writers' room chat, a story, an arc) has a prompt a person edits on the
 **Prompts** page (issue #144). The text this release ships is the **built-in** one
@@ -4908,13 +4908,13 @@ sequenceDiagram
     P->>W: Make live
     W->>S: POST /api/prompts/job/story/live (version 2)
     P->>ST: a story in the Writers' room chat
-    ST->>S: GET /runner/prompt/job/story (the Studio's key)
+    ST->>S: GET /runner/prompt/job/story (the Studio service's key)
     S-->>ST: version 2 and its text
     ST->>ST: the header, then version 2, then the time
     ST->>ST: model_call.prompt = v2
 ```
 
-- **What a prompt cannot change.** The Studio writes a header above the editable text (`HEADER` in
+- **What a prompt cannot change.** The Studio service writes a header above the editable text (`HEADER` in
   `agent.py`): the job is connected as the author role, reads and saves drafts, and cannot approve
   anything or change the game. A version that says otherwise changes nothing the job may do: its
   tools are the author role's, held by the service (principle 1).
@@ -4929,10 +4929,10 @@ sequenceDiagram
 
 | Question | Answer |
 |---|---|
-| What survives a restart of the service or the Studio? | Everything: the versions and the live pointer are rows of the game master's store, the record of each run a row of the Studio's |
+| What survives a restart of the service or the Studio service? | Everything: the versions and the live pointer are rows of the game master's store, the record of each run a row of the Studio service's |
 | A run that has started when a version is made live? | It keeps the text it started with; the next run reads the new one |
 | The game master service cannot be asked at the start of a run? | The run uses the built-in text, and its row says why |
-| An external agent over MCP? | Not concerned: the prompts edited here are the Studio's jobs'. An external agent is given the built-in `system_prompt` the service serves |
+| An external agent over MCP? | Not concerned: the prompts edited here are the Studio service's jobs'. An external agent is given the built-in `system_prompt` the service serves |
 
 ### A name's prompt and lessons in its turns
 
@@ -5040,8 +5040,8 @@ sequenceDiagram
 |---|---|
 | Where is a run kept? | In the store's key-value table, `scenarios.run.<slot>.v<version>`: who started it, when, each scenario's result and cost. What the last run cost for each scenario is `scenarios.cost.each`, for the next estimate |
 | The service restarts during a run? | The sandboxes are its own child processes and stop with it. The run's row stays `running`; after 45 minutes the page shows it as cut short, and "Make live" says so. Running it again starts it from the beginning |
-| The Studio restarts during a run? | That scenario's turn fails ("the Studio could not be asked" or its time runs out in the sandbox) and is shown as not judged; the run goes on with the next |
-| Who pays? | The Studio's answer job, with the model and key of the Settings page; each turn is on the Model use page as "scenario: <name>" |
+| The Studio service restarts during a run? | That scenario's turn fails ("the Studio service could not be asked" or its time runs out in the sandbox) and is shown as not judged; the run goes on with the next |
+| Who pays? | The Studio service's answer job, with the model and key of the Settings page; each turn is on the Model use page as "scenario: <name>" |
 | Can a run change the game or the live prompt? | No: the sandbox is over the made-up game, with its own store; nothing of it reaches the server's store but the run's row |
 | What is not tried? | A Studio job's prompt (no scenario runs a job yet), and a name's tool lessons (only its lessons for every name and its own) |
 
@@ -5054,7 +5054,7 @@ conversation starts with. The person says in the Writers' room what they are mak
 job. In the composer's model menu they may then choose another provider, model, effort, and for
 Anthropic thinking on or off; that choice is sent with every turn and kept with the conversation.
 With one provider set up the menu shows it and offers no other. The page offers only what is
-valid; the Studio checks it again (`picked` in `apps/studio/src/studio/models.py`), because any
+valid; the Studio service checks it again (`picked` in `apps/studio/src/studio/models.py`), because any
 request can say anything.
 
 ```mermaid
@@ -5081,12 +5081,12 @@ flowchart TD
 | What happens on a restart? | Nothing is lost and nothing has to be set again. The model is built for each turn from what is stored |
 | What happens when the author token changes? | The stored keys can no longer be read. The page shows them as not set, and they are entered again |
 | Can a person sign in with a subscription? | No: an API key is needed. Anthropic does not allow an application of one's own to sign in with a Claude account, and xAI bills its API apart from its subscriptions ([signing in with a subscription](../proposals/subscription-sign-in.md)) |
-| Which model does a job use when nothing is set? | The server's variables. With no model named there, each job's recommended model of the provider (`RECOMMENDED` in `apps/studio/src/studio/models.py`): Claude Haiku 5.5 at low effort where players wait, Claude Sonnet 5.5 at low effort for the Studio's writing. The default provider is Anthropic; a local provider has no recommended model and needs one named |
+| Which model does a job use when nothing is set? | The server's variables. With no model named there, each job's recommended model of the provider (`RECOMMENDED` in `apps/studio/src/studio/models.py`): Claude Haiku 5.5 at low effort where players wait, Claude Sonnet 5.5 at low effort for the Studio service's writing. The default provider is Anthropic; a local provider has no recommended model and needs one named |
 | How is a model that is too small seen? | `TOO_SMALL` in the same file names the models this product has seen fail a job (qwen3 14b and smaller for every job with tools, gpt-oss 20b for an arc). The Settings page marks the job, and the Agents page says so when the model answering players is one of them. It is a warning: nothing is refused |
 | What is effort? | Anthropic: `output_config.effort`. OpenAI, xAI and compatible servers: `reasoning_effort`. Ollama has none. "The provider's default" sends nothing |
 | What is thinking? | Anthropic only: on sends `thinking: {type: adaptive}` (the model decides how long, guided by the effort), the model's default sends nothing (every current Claude model then thinks adaptively), and a thinking budget (`budget_tokens`) is never sent: these models refuse it. Off is sent as the model takes it (`thinking_off` in `models.py`): `{type: disabled}` on Claude Haiku 5.5 at effort high or below, `{type: between_tools}` on Claude Sonnet 5.5 at effort high or below, and refused with a sentence on a model that always thinks (Claude Opus 5.5, Fable, Mythos). The others have no switch: their effort decides. What the model thinks is streamed to the chat as it happens and is not stored |
 | What survives a restart? | Every conversation's choice, with the conversation. A chat that is open in a browser keeps its choice too, because it sends it with each turn |
-| What is refused, and how? | A choice the Studio cannot run: an unknown provider, one with no key or address, no model, an effort or thinking the provider does not take, a job other than anything, a story or an arc (and a turn without a choice that names a job other than those or a suggestion). Each is a 422 with one sentence that does not say back what was sent, and nothing runs or is kept: the conversation keeps its last choice |
+| What is refused, and how? | A choice the Studio service cannot run: an unknown provider, one with no key or address, no model, an effort or thinking the provider does not take, a job other than anything, a story or an arc (and a turn without a choice that names a job other than those or a suggestion). Each is a 422 with one sentence that does not say back what was sent, and nothing runs or is kept: the conversation keeps its last choice |
 | How is a run counted? | Under its job (`chat`, `story`, `arc`), with the provider, model and effort it actually ran on (`record_call`); the Model use page has a line for each model at each effort |
 
 A turn stops when the same tool call is refused three times in a row for the same reason. The
@@ -5117,14 +5117,14 @@ flowchart TD
 
 | Question | Answer |
 |---|---|
-| Who chooses the model of a turn? | The Studio, from the agent the service names in the claimed turn (`agentMode`, `claim` in `packages/core/desk.ts`): the role of the name that was told. A Game Master name set to words only runs as the narrator's role (its tools) and is the Game Master's (its model) |
-| Where is an agent's model kept? | A row of the Studio's `studio.job` under the key `agent:<role>` (`stored_agents` in `apps/studio/src/studio/app.py`). No migration: the job's key is text |
+| Who chooses the model of a turn? | The Studio service, from the agent the service names in the claimed turn (`agentMode`, `claim` in `packages/core/desk.ts`): the role of the name that was told. A Game Master name set to words only runs as the narrator's role (its tools) and is the Game Master's (its model) |
+| Where is an agent's model kept? | A row of the Studio service's `studio.job` under the key `agent:<role>` (`stored_agents` in `apps/studio/src/studio/app.py`). No migration: the job's key is text |
 | What does an upgrade change? | Nothing: no agent has a row of its own, so every agent follows the answer job as before |
 | What happens on a restart? | Nothing is lost: the model is chosen again for each turn from what is stored |
 | What is still the job's? | Everything but the model: the row on the Model use page (`answer`), the token and cents limits of the name, the price check of a cents limit (now against the agent's model), the Turns page's model, which is the one that answered |
 | A service older than this, a Studio newer? | The claimed turn names no agent: the turn's role is read instead, and a words-only turn (`narrator`) has no row, so it follows the job |
-| At which effort were a model's calls made? | The Studio keeps the effort with every model call and adds the runs up by provider, model and effort (`by_model` in `apps/studio/src/studio/usage.py`, a line's `effort` as it was stored, "default" for the provider's own). The Model use page writes the effort beside the model as the composer in the Writers' room does (`byModelAndEffort` in `apps/web/src/lib/usage.ts`, #505). A line's key is `<provider>/<model>@<effort>`. No store change: the column was there |
-| How is use seen by agent? | The Studio keeps each turn's in-game name and adds the runs up by name and model (`by_name_model` in `apps/studio/src/studio/usage.py`); the Model use page adds those lines up by the name's agent and model, one row for each model an agent answered on (`byAgentAndModel` in `apps/web/src/lib/team.ts`, #363). Against a Studio without them the page adds up by agent alone (`byAgent`) |
+| At which effort were a model's calls made? | The Studio service keeps the effort with every model call and adds the runs up by provider, model and effort (`by_model` in `apps/studio/src/studio/usage.py`, a line's `effort` as it was stored, "default" for the provider's own). The Model use page writes the effort beside the model as the composer in the Writers' room does (`byModelAndEffort` in `apps/web/src/lib/usage.ts`, #505). A line's key is `<provider>/<model>@<effort>`. No store change: the column was there |
+| How is use seen by agent? | The Studio service keeps each turn's in-game name and adds the runs up by name and model (`by_name_model` in `apps/studio/src/studio/usage.py`); the Model use page adds those lines up by the name's agent and model, one row for each model an agent answered on (`byAgentAndModel` in `apps/web/src/lib/team.ts`, #363). Against a Studio without them the page adds up by agent alone (`byAgent`) |
 
 ### What the models cost
 
@@ -5155,7 +5155,7 @@ flowchart LR
 | Which prices are known? | Anthropic's and xAI's models, by family (a snapshot date at the end of a model's id is the same family), read from each provider's own page on the day the list says. A model on the owner's machine (Ollama) costs nothing per token. No OpenAI price is in the list, and a compatible server may be free or paid: both show as "unknown", never as a guess. A model with a name the list does not have is unknown too, not priced as its nearest neighbour |
 | And the cache? | Where the list has a cache price for a model it is used (Fable and Mythos 5.1 and 5.2 read at a fortieth of the input, Opus and Sonnet 5.5 at a twentieth; xAI's cached input, and a write at the input price). Else reading counts a tenth of the input price and writing a quarter more than it, Anthropic's general rule for the five-minute cache, which is the one Strands asks for |
 | What survives a restart? | Every row: they are in the database. Nothing is kept in memory |
-| What if the row cannot be written? | The run is not failed by it: the turn or the line goes on, and the Studio's log says the use was not recorded |
+| What if the row cannot be written? | The run is not failed by it: the turn or the line goes on, and the Studio service's log says the use was not recorded |
 | When does the Now page warn? | When a job's newest three runs, within a week, all failed; and when a character that answers by itself reached its ceiling of answers for the hour (the service records an `unanswered` event for that, and the page reads the last hour of the game log) |
 
 ### A playable story
@@ -5188,7 +5188,7 @@ check of the rewards with it. A story's rewards are held to the reward table for
 drafted story that names no level is held to the table for level 1, the lowest
 (`unlevelledRewardProblems`), because it could be started for anyone. An approved story is not asked
 that again when it starts: then the table of the character it is started for holds. The `draft`
-tool's answer ends with the saved story's outline read back from the lore, and the Studio shows
+tool's answer ends with the saved story's outline read back from the lore, and the Studio service shows
 that read-back after the agent's own words, so a person reads what the lore holds and not only
 what the model says it wrote. The other kinds of lore keep their `data` as it was sent: nothing in
 it is dropped.
@@ -5418,7 +5418,10 @@ game's own ground quests completed (`notice=task`, `quest`, `task`), the player 
 another player present (`notice=group`, `with` a named character or anyone), or a collection slot
 of theirs reaching a value (`notice=collection`, `slot`, `value`, the slot's top when left out). Its
 journal task is one only the service completes (target `gm_notice`), and it is completed only on
-the game's own word, never on a guess (`drivers/swg-source/interests.ts`).
+the game's own word, never on a guess (`drivers/swg-source/interests.ts`). For a group notice, the
+game checks about five seconds after joining, forming or adding a member. Leaving during that
+window can cancel the notice. At the check the other member must be connected, in the world, on
+the same planet and within 100 m. A member 144 m away does not count.
 
 When the step opens, the service sends `interest action=add` for the player with a **key** (one
 for each run, quest, branch and journal task) and a **run** (the story's run, the step it was set
@@ -5476,7 +5479,7 @@ flowchart TD
 | Studio service | Automated tests with a scripted agent; one real chat turn end to end on a local model |
 | Web application | Builds; its API is tested; the pages have not had a person's review |
 | The operator's actions in the web application | Automated tests; driven in a real browser against the three images, and read-only against a live server |
-| A token for each agent; the Agents page and Connect a coding agent | Automated tests over HTTP on SQLite and PostgreSQL; driven in a browser against the service and the Studio with no game: an agent added, its token used and withdrawn, an approval of a withdrawn agent refused. Not yet used by an agent on a live server |
+| A token for each agent; the Agents page and Connect a coding agent | Automated tests over HTTP on SQLite and PostgreSQL; driven in a browser against the service and the Studio service with no game: an agent added, its token used and withdrawn, an approval of a withdrawn agent refused. Not yet used by an agent on a live server |
 | The agents defined by the product, with a switch; the configuration's keys named by their agent | Automated tests over HTTP on SQLite and PostgreSQL; driven in a browser against a stack built from the branch with no game: the six agents listed, a program connected as Support with a key shown once, Support switched off (its key and `SWG_MCP_TOKEN_SUPPORT` refused with 403 and the sentence), on again, a call with `SWG_MCP_TOKEN_SUPPORT` recorded under Support. Not yet tried on a live server |
 | What the models cost; the Model use page; the two warnings on the Now page | Automated tests with a scripted Strands model; the pages looked at in a browser with made-up rows. No real provider's usage has been recorded yet |
 | Tells taken in by the service; names and routing; the Names and Tells pages | Automated tests of the rules, of the intake against a made-up inbox (a restart, a new file, a store that is away) and of the store on SQLite and PostgreSQL; the pages driven in a browser against the service with no game and made-up tells. Not yet run against a game: no tell of a real character has been taken in |
@@ -5489,9 +5492,9 @@ flowchart TD
 | The resource report | Automated tests: the queries (that no owner or seller is selected, and that every number about them is behind the floor of three), a reading parsed from a made-up database container's answer, days left, what is rare, what changed between two readings, the store on SQLite and PostgreSQL, the timer across a restart, the tool for each mode, the crate refusal, a database that is not set or cannot be read, the data API. The page was looked at in a browser against the service built from the branch and a made-up game: by planet, one planet, the trend, "Read again". **Run against the live game's Oracle**: the queries complete, and the types come back with their classes, attributes, days left and rare marks. On a server where nobody has a harvester or a listing, the harvester and market queries return no rows, so their counts and prices are *unverified* (what else is open is in [the proposal](../proposals/resources.md#11-questions)) |
 | The news | Automated tests: the rules, headlines from an arc and a finished story on SQLite and PostgreSQL, names off, an edition sent to a made-up game that takes the verb and to one that does not, the data API. Not run against a live game: the game has no news script yet, and the News page has not had a person's review |
 | The bridge's version (`hello`); a question in a window; a choice in a playable story; a place on the map; a waypoint; the login message | Automated tests against the made-up game, which answers the five verbs as the game's scripts do, and against one from before them (bridge 0): hello asked once and again after a restart, the sentence for a missing verb, a question answered, closed and timed out, a story that takes each branch and a service restart in the middle, a place added, checked, put back and removed, a waypoint given and undone, the login message parked for an agent and set by a person, the switch. The pages looked at in a browser with no game. **Not yet tried in a game**: the game's side is merged in the game's scripts and compiled, and no game has run it |
-| The stop switch; waking the agent for a returning player | Automated tests; driven in a browser; in game, see the note below the table |
+| The stop switch and login with an open story | Automated tests; driven in a browser; in game, see the note below the table |
 | Names checked before a tool sends anything; what a character knows, and the eight questions | Automated tests: the lookups against a made-up container, every tool against the made-up game (refused with close names and nothing sent, a known name passed, tables that cannot be read), the awk programs run by hand against a checkout of the game's tables; the exam's grading with made-up replies. Not run against a live game. The eight questions and the three voice scenarios were put to Claude Haiku 5.5 once (#335): six of eight passed (one reply gave a number it did not know; one "I wouldn't know" the grading then missed, now a way of saying so), and the three scenarios passed |
-| What a character knows of its world (#335): what everyone knows, the news for a scene's character, what happened here, the cache | Automated tests of the rules, of a placed character and a scene's character against the made-up game and a real store, of the Studio's prompt and cache points, of the News page's numbers through the data API. One line measured on Claude Haiku 5.5 (the cache read on the second). Not yet in game |
+| What a character knows of its world (#335): what everyone knows, the news for a scene's character, what happened here, the cache | Automated tests of the rules, of a placed character and a scene's character against the made-up game and a real store, of the Studio service's prompt and cache points, of the News page's numbers through the data API. One line measured on Claude Haiku 5.5 (the cache read on the second). Not yet in game |
 | Approvals: a risky call parked, approved, refused, expired; the operator's own call; a role's policy | Automated tests of the rules, of the store on SQLite and PostgreSQL, of the data API, and of the tools against the made-up game. Not yet driven in a browser or in game |
 | Support tickets: the rules, a plan as one approval, the support role's changes only through a plan, the Tickets pages | Automated tests of the rules, of the store on SQLite and PostgreSQL, of the data API and the pages' rules, and of the whole path against the made-up game through the support role's view (a lost quest item from the report to the closed record, a plan with credits refused, an unplanned call refused, a refused and an expired plan, a restart between every step). The pages driven in a browser against the service with no game: see the changelog. Not yet tried in the game with an agent and a player |
 | Modes: each role's tools, limits, target rule and policy; old role names; the Agents page's settings | Automated tests of the rules, of the whole service over the made-up game (support, QA, game master, developer, a saved policy across a restart on SQLite), of the data API, of the routing of names, and of the page's rules. Run for real without a game: the service started with a support token and a token under an old name, called over MCP in each mode, and the Agents page driven in a browser (a policy and the test list saved, a protected name refused, both still there after a reload). Not yet tried in the game |
@@ -5515,9 +5518,9 @@ Played on a live server with a test character on 2026-12-16 (0.23.0 and 0.23.1):
   count, and the arc was cancelled cleanly from the third.
 - **The war score.** See spike 6 in [the proposal](../proposals/living-world.md), section 10: a
   town's patrol changed side when its region crossed from one side to the other.
-- **A returning player.** With an open story, the test character logged in; the game wrote the
-  `story` event in the same second, and ten seconds after the login the agent had read the story
-  and sent the line its brief asked for.
+- **A returning player.** The fourth dev session found that login with an open record woke an agent.
+  The service had asked the bridge to emit `story returned` for any open story record. The service
+  now restores playable steps by rule and starts no model turn for the login.
 - **The stop switch** suspended the running test arc and left its world in place; resume
   continued it.
 

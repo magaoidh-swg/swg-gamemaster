@@ -136,7 +136,7 @@ flowchart TB
 | Starting a playable story | An agent (`story action=start`) or a person | Never |
 | An event's holiday, herald, attendance, token | Never | `syncHolidays`, `syncEvents` |
 | Headlines | An agent's own headline (waits for a person); the rewrite of a rule's headline (waits for a person) | `report` in `packages/core/news.ts`; the resource report's |
-| A placed character's answer | One line from the Studio's model | What it is told: by rule |
+| A placed character's answer | One line from the Studio service's model | What it is told: by rule |
 | A placed character's conversation window (D6, proposed) | A live line from the voice, for one that answers | Its greeting and topics: written in its cast entry, approved by a person |
 | The tier of a treasure map paid as a reward (D6, proposed) | Never | The character's level, by the game's own rule |
 

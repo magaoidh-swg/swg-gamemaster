@@ -1,5 +1,5 @@
 // Model use: what the application's own model calls used, and what that is worth. Every run of a
-// job in the Studio (chat, a story, an arc) and every line a character says by itself is counted:
+// job in the Studio service (chat, a story, an arc) and every line a character says by itself is counted:
 // which model, the tokens in and out, how long, whether it worked. The cost is an estimate from a
 // price list this application carries; a model that is not in the list is shown as unknown.
 import { useState } from "react";

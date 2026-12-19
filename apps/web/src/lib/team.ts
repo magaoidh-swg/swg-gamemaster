@@ -125,7 +125,7 @@ export function lastAnswered(
     .at(-1);
 }
 
-/** The model of one agent as the Studio says it (`agents` of /studio/settings). */
+/** The model of one agent as the Studio service says it (`agents` of /studio/settings). */
 export interface AgentModel {
   role: string;
   /** Chosen for the agent itself; else the job "Answering a player in game"'s, which its turns use. */
@@ -140,7 +140,7 @@ export interface AgentModel {
   priced?: boolean;
 }
 
-/** The job "Answering a player in game" as the Studio says it, enough to stand for an agent with no model of its own. */
+/** The job "Answering a player in game" as the Studio service says it, enough to stand for an agent with no model of its own. */
 export interface AnswerJob {
   provider: string;
   model: string;
@@ -153,7 +153,7 @@ export interface AnswerJob {
 
 /**
  * The model an agent's turns run on: its own, else the answer job's. A Studio older than a model for each agent lists no
- * agents: every agent is the job's then. Undefined when the Studio does not answer, or has no answer job on this stack.
+ * agents: every agent is the job's then. Undefined when the Studio service does not answer, or has no answer job on this stack.
  */
 export function modelOf(role: string, agents: readonly AgentModel[] | undefined, answer: AnswerJob | undefined): AgentModel | undefined {
   const own = agents?.find((a) => a.role === role);
@@ -189,7 +189,7 @@ export function rulesFor(
   });
 }
 
-/** One line of the Model use page (the Studio's `Line`). */
+/** One line of the Model use page (the Studio service's `Line`). */
 export interface UseLineLike {
   key: string;
   label: string;
@@ -210,7 +210,7 @@ export interface UseLineLike {
 const SCENARIO = "scenario: ";
 
 /**
- * The runner's model use added up by agent (#328): the Studio keeps each turn's name, and a name's agent is read from the
+ * The runner's model use added up by agent (#328): the Studio service keeps each turn's name, and a name's agent is read from the
  * names. A name that is gone is its own line, "no longer a name here"; a scenario run is not an agent's.
  */
 export function byAgent(lines: readonly UseLineLike[], names: ReadonlyArray<{ name: string; mode: string }>, title: (role: string) => string): UseLineLike[] {
@@ -242,7 +242,7 @@ export function byAgent(lines: readonly UseLineLike[], names: ReadonlyArray<{ na
     .sort((a, b) => b.calls - a.calls);
 }
 
-/** A line of the runner's model use by in-game name and model, as the Studio adds it up (#363). */
+/** A line of the runner's model use by in-game name and model, as the Studio service adds it up (#363). */
 export interface NameModelLineLike extends UseLineLike {
   name: string;
   provider: string;

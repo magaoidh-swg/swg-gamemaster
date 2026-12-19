@@ -27,7 +27,7 @@ export type RunnerEnd = (typeof RUNNER_ENDS)[number];
 /**
  * What started a turn: a player's tell, or an event of the game (issue #211): a line or a fight a
  * scene's actors sensed, a quest of the game master's finished or what it placed found, a player with
- * an open story back in the game, a player's answer in a window a turn opened, a person's decision on
+ * a player's answer in a window a turn opened, a person's decision on
  * a call or a plan a turn asked for.
  */
 export const TURN_KINDS = ["tell", "scene", "quest", "story", "answer", "decided", "game"] as const;
@@ -237,7 +237,7 @@ export function eventHeader(o: { name: string; player: string; kind: Exclude<Tur
     story: "a player with an open story of yours who is back in the game",
     answer: "a player's answer in a window that an earlier turn of yours opened",
     decided: "a person's decision on a call or a plan an earlier turn of yours asked for",
-    game: "an event the game reported about a character (a login with something open, a death, a badge, a help ticket)",
+    game: "an event the game reported about a character (a death, a badge, a help ticket)",
   };
   return [
     `You are ${o.name}. This turn was started by the game, not by a tell: ${what[o.kind]}. It concerns ${o.player}: you act for ${o.player} and nobody else, and this server refuses a change to anyone else.`,

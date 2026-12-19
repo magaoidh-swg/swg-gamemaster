@@ -151,7 +151,7 @@ the indicated variable. Each token is a secret used by one part of the service.
 | Value | Set it to |
 |---|---|
 | `GM_TOKEN` | `openssl rand -hex 32`. The developer's key can run every tool. Keep it for yourself |
-| `GM_TOKEN_AUTHOR` | A separate `openssl rand -hex 32`. The Studio token also protects saved API keys. Keep the same value while using this database |
+| `GM_TOKEN_AUTHOR` | A separate `openssl rand -hex 32`. The Studio service token also protects saved API keys. Keep the same value while using this database |
 | `GM_RUNNER_KEY` | A separate `openssl rand -hex 32`. Studio uses this key when it claims and answers in-game turns |
 | `GM_DB_PASSWORD` | `openssl rand -hex 24` for this stack's PostgreSQL |
 | `GAME_SERVER_CONTAINER`, `GAME_DATABASE_CONTAINER` | The cluster and Oracle container names from `docker ps` |

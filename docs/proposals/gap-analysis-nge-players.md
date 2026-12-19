@@ -823,14 +823,9 @@ system messages to one player, a planet or the galaxy (`sendSystemMessage` `base
 a switch shows the running arc's phase (bridge `motd`); `broadcast` to an area, a planet (approved)
 or the galaxy (approved); the `wake` event at login for a player with an open story.
 
-**The gap.** Small. A planned restart does not set the login message by itself (game-systems.md
-names it). A "while you were away" line for a character at login (what happened in their arc
-since they last played) is the narrator's to write on the `story` wake, and is not written for an
-arc they are in the ledger of (only for an open story).
-
-**What it would take.** The arc ledger as a reason for the login wake (service, small): a player in
-the ledger of a running arc whose phase changed since their last logout gets one `story` turn
-with the phase's change. Nothing in the game.
+**The gap.** A planned restart does not set the login message by itself (game-systems.md
+names it). A player gets no "while you were away" recap of an arc's phase changes when they
+log in. Login alone starts no model turn.
 
 **Not to build:** setting a city's message (the mayor's).
 

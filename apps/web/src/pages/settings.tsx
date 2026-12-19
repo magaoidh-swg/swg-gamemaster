@@ -12,13 +12,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, studio, type JobSetting, type ProviderSetting, type StudioSettings, type VoiceExam } from "@/lib/api";
+import { api, studio, type JobSetting, type Overview, type ProviderSetting, type StudioSettings, type VoiceExam } from "@/lib/api";
 import { ScheduleSettings, switchedWords, useSchedule } from "@/components/arc-schedule";
 import { PageFormLines, usePageForm } from "@/components/page-form";
 import { JOB_PARTS, jobField, settingsOf } from "@/lib/plain-forms";
 import { useHas } from "@/lib/server";
 import { holidayRows, type HolidayRow, type HolidaysView } from "@/lib/holidays";
 import { useLoad } from "@/lib/live";
+import { BuilderLine } from "@/components/builder-line";
 import { EFFORT_LABEL, ModelFields, useModelFieldsOf, type ModelChoice } from "@/components/model-picker";
 import { Link } from "react-router";
 import { useAgain } from "@/components/password-again";
@@ -144,7 +145,7 @@ const runsWord = (r: HolidayRow): string => (r.running === undefined ? "not know
 
 /**
  * What the exam of a character's voice found. A made-up character with five facts and a setting is asked eight
- * questions, four it can answer and four it cannot; the Studio grades each reply by rule, with no model.
+ * questions, four it can answer and four it cannot; the Studio service grades each reply by rule, with no model.
  */
 function ExamResult({ exam }: { exam: VoiceExam }) {
   return (
@@ -370,6 +371,7 @@ function HolidaysSection() {
 
 export function SettingsPage() {
   const there = useHas();
+  const overview = useLoad(() => api.get<Overview>("overview"), []);
   const [settings, setSettings] = useState<StudioSettings>();
   const [problem, setProblem] = useState<string>();
   useEffect(() => {
@@ -412,12 +414,13 @@ export function SettingsPage() {
       title="Settings"
       hint={`Here you add a provider's key, choose the model for each job${there("arcs") ? ", say whether arcs start by their schedules" : ""}, and open the first-run setup. A change holds from the next request; nothing needs a restart.`}
     >
-      {there("arcs") ? (
+      <BuilderLine bridge={overview.data?.bridge} />
+      {arcs ? (
         <Section title="Arcs">
           <ScheduleSettings s={schedule} lines={<PageFormLines form={form} writer={writer} only={["on", "at_once"]} />} />
         </Section>
       ) : null}
-      {problem ? <Empty>The studio service is not answering: {problem}</Empty> : null}
+      {problem ? <Empty>The Studio service is not answering: {problem}</Empty> : null}
       {settings?.warnings?.length ? (
         <div className="flex flex-col gap-2">
           {settings.warnings.map((w) => (
@@ -478,7 +481,7 @@ export function SettingsPage() {
         </>
       ) : null}
       <AccessSection />
-      {/* read from the game, not from the studio: shown when the studio does not answer too */}
+      {/* read from the game, not from the Studio service: shown when the Studio service does not answer too */}
       {there("events") || there("lore") ? <HolidaysSection /> : null}
       <Section title="First-run setup">
         <p className="text-sm text-muted-foreground">

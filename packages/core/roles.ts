@@ -559,7 +559,7 @@ export function ruleNamed(rules: Pick<RulesetNow, "ruleset" | "switches">, id: S
  * What a call in a turn does and who it touches, and whether the ruleset lets it be done (#510). The call's class is
  * the driver's table (`classOf`; a changing call with none is a request).
  *
- * A turn the game or the clock started (`asked` false: a scene's moment, a quest's report, a returning player, a login)
+ * A turn the game or the clock started (`asked` false: a scene's moment or a quest's report)
  * was asked for by nobody: it acts on its character alone, makes no request, and stages what its story needs.
  *
  * A turn a player's tell started (or an answer or a decision that continues one): another player named is `forOthers`;
@@ -607,11 +607,8 @@ async function touchRefusal(book: RoleBook, role: Role, tool: string, args: Reco
   const value = (id: "forSelf" | "forOthers" | "forWorld"): string => rules?.switches[id] ?? (id === "forOthers" ? "nobody" : "everyone");
   // with no ruleset to read, only the rule of before rulesets refuses: another player is never touched
   const rule = (id: "forSelf" | "forOthers" | "forWorld") => (rules ? ruleNamed(rules, id) : "the rule that an agent asked by a player acts on that player only");
-  let known: boolean | undefined;
-  const onTeam = async (): Promise<boolean | undefined> => {
-    if (known === undefined) known = await askerOnTeam(ctx, of, signal);
-    return known;
-  };
+  let team: Promise<boolean | undefined> | undefined;
+  const onTeam = () => team ??= askerOnTeam(ctx, of, rules, signal);
   /** Why the asker may not ask for what this switch holds; undefined when they may. */
   const may = async (id: "forSelf" | "forOthers" | "forWorld"): Promise<string | undefined> => {
     const v = value(id);
@@ -647,8 +644,10 @@ async function touchRefusal(book: RoleBook, role: Role, tool: string, args: Reco
   return undefined;
 }
 
-function askerOnTeam(ctx: RoleContext, of: TurnOf, signal?: AbortSignal): Promise<boolean | undefined> {
-  return of.team ? Promise.resolve(true) : Promise.resolve(ctx.team?.(of.asker, signal)).catch(() => undefined);
+function askerOnTeam(ctx: RoleContext, of: TurnOf, rules: RulesetNow | undefined, signal?: AbortSignal): Promise<boolean | undefined> {
+  // In Testing a tell name's list grants access to that name. Requests reserved to the team require a game admin.
+  if (of.team && rules?.ruleset !== "testing") return Promise.resolve(true);
+  return Promise.resolve(ctx.team?.(of.asker, signal)).catch(() => undefined);
 }
 
 /**
@@ -663,7 +662,7 @@ async function turnLimitsText(role: Role, ctx: RoleContext, turn?: TurnOf): Prom
   let team: boolean | undefined;
   const may = async (id: "forSelf" | "forOthers" | "forWorld"): Promise<boolean> => {
     const v = rules.switches[id];
-    if (v === "team") team ??= (await askerOnTeam(ctx, turn)) === true;
+    if (v === "team") team ??= (await askerOnTeam(ctx, turn, rules)) === true;
     return v === "everyone" || (v === "team" && team === true);
   };
   const self = (await may("forSelf")) ? "requests for the asker are allowed" : "requests for the asker are refused (including spawn)";

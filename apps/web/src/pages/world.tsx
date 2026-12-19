@@ -29,9 +29,14 @@ const mapLookText = (look: NonNullable<WorldChange["map"]>) =>
   look.on === true ? "On the planetary map: the game had it when the service last looked," : look.on === false ? "Not on the planetary map yet: the game did not have it when the service last looked," : "The planetary map could not be asked when the service last looked,";
 
 /** One change's state, as a badge. */
-export const WorldBadge = ({ state, result }: { state: WorldChange["state"]; result?: string }) => (
-  // a change whose zone is not up says which zone it waits for
-  <Badge variant={STATE[state].variant}>{state === "wanted" && waitsForZone(result) ? result : STATE[state].label}</Badge>
+function worldState({ state, kind, result }: Pick<WorldChange, "state" | "kind" | "result">): string {
+  if (state === "removed" && kind === "gcw") return "phase ended";
+  if (state === "wanted" && result && waitsForZone(result)) return result;
+  return STATE[state].label;
+}
+
+export const WorldBadge = (change: Pick<WorldChange, "state" | "kind" | "result">) => (
+  <Badge variant={STATE[change.state].variant}>{worldState(change)}</Badge>
 );
 
 /**
@@ -149,7 +154,7 @@ const KIND_WORDS: Record<string, string> = { npc: "characters", object: "an obje
 /** The world's changes as a list. `prefix` keeps its filter, order and page apart from the page's other lists in the address. */
 export function WorldTable({ rows, onRemove, onKeep, busy, prefix, empty, note }: { rows: WorldChange[]; onRemove?: (c: WorldChange) => void; onKeep?: (c: WorldChange) => void; busy?: boolean; prefix: string; empty: string; note?: string }) {
   const columns: Column<WorldChange>[] = [
-    { id: "state", head: "State", sort: (c) => STATE[c.state].label, cell: (c) => <WorldBadge state={c.state} result={c.result} /> },
+    { id: "state", head: "State", sort: worldState, cell: (c) => <WorldBadge {...c} /> },
     {
       id: "what",
       head: "What and where",
@@ -168,7 +173,7 @@ export function WorldTable({ rows, onRemove, onKeep, busy, prefix, empty, note }
               ))}
             </div>
           ) : null}
-          {c.result && c.state !== "removed" && c.result !== "placed" && !waitsForZone(c.result) ? <div className="text-xs text-muted-foreground">{c.result}</div> : null}
+          {c.result && (c.state !== "removed" || c.kind === "gcw") && c.result !== "placed" && !waitsForZone(c.result) ? <div className="text-xs text-muted-foreground">{c.result}</div> : null}
           {c.map ? (
             <div className="text-xs text-muted-foreground" title={c.map.at}>
               {mapLookText(c.map)} {when(c.map.at)} ({ago(c.map.at)})
@@ -215,7 +220,7 @@ export function WorldTable({ rows, onRemove, onKeep, busy, prefix, empty, note }
                     Keep as a good spot
                   </Button>
                 ) : null}
-                {onRemove && !c.arc && c.state !== "removed" ? (
+                {onRemove && !c.arc && c.state !== "removed" && c.kind !== "gcw" ? (
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => onRemove(c)}>
                     Take out
                   </Button>
@@ -356,8 +361,7 @@ export function WorldPage() {
           <CardHeader>
             <CardTitle className="text-base">Placed, watched, put back, taken out</CardTitle>
             <CardDescription>
-              Every minute the service asks the game which zones are up and whether each thing is still there. What a restart took is placed again, of the whole game or of one zone alone. What is for a zone that is not up waits. A patrol&apos;s defeated characters come back by themselves. When a phase ends, what it put there leaves; a war score push is given back as the same points
-              for the other side.
+              Every minute the service asks the game which zones are up and whether each thing is still there. What a restart took is placed again, of the whole game or of one zone alone. What is for a zone that is not up waits. A patrol&apos;s defeated characters come back by themselves. When a phase ends, its placed objects and characters leave. War points stay in the game’s score.
             </CardDescription>
           </CardHeader>
         </Card>

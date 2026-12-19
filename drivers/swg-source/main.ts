@@ -276,7 +276,7 @@ async function main(): Promise<void> {
   });
   turnDesk = desk;
   // Events start turns (issue #211): each read of the game's event file, once stored, may wake the game
-  // master (a scene, a quest, a find, a returning player) or the turn that opened a window; a person's
+  // master (a scene, a quest, a find) or the turn that opened a window; a person's
   // decision wakes the turn that asked for it. Only for a name answered here, while its agent is on.
   const wakes = createWakeIntake({
     // the story an actor serves, read as its moment is queued (#543): the game master keeps whom actors were placed for

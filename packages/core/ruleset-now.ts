@@ -18,6 +18,7 @@ import {
   rulesetFrom,
   SWITCH_GROUPS,
   SWITCHES,
+  SWITCH_IDS,
   type Preset,
   type RuleLine,
   type RulesetChange,
@@ -128,11 +129,13 @@ export async function rulesetPlan(settings: RulesetSettings, change: RulesetChan
  * before this is called (packages/web/api.ts).
  */
 export async function saveRuleset(settings: RulesetSettings, change: RulesetChange, by: string, now: string, notes: readonly string[] = []): Promise<{ view: WebRuleset; line: string }> {
-  const before = await rulesetNow(settings);
-  const plan = planRuleset(before, change, configOf(settings));
   const s = await storeOf(settings);
-  for (const [key, value] of plan.writes) await s.setSetting(key, value, by, now);
-  const line = changeLine(before, plan);
+  const line = await s.saveRules((saved) => {
+    const before = rulesetFrom(saved, configOf(settings));
+    const plan = planRuleset(before, change, configOf(settings));
+    const changed = plan.ruleset !== before.ruleset || SWITCH_IDS.some((id) => plan.after[id] !== before.switches[id]);
+    return { writes: plan.writes, changed, result: changeLine(before, plan) };
+  }, by, now);
   await s.recordCall({ ts: now, role: by, client: "web", tool: "ruleset", args: JSON.stringify(change), result: line, isError: false, ms: 0 });
   return { view: await rulesetView(settings, notes), line };
 }

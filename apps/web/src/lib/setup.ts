@@ -10,7 +10,7 @@ export interface SetupFacts {
   /** Where the ruleset came from: unset until a person or the configuration chose one. */
   rulesetFrom?: string;
   ruleset?: string;
-  /** The Studio's providers: whether one has a key or an address it needs; undefined when the Studio does not answer. */
+  /** The Studio service's providers: whether one has a key or an address it needs; undefined when the Studio service does not answer. */
   providers?: ReadonlyArray<{ id: string; label: string; has_key: boolean; needs_key: boolean; needs_url: boolean; base_url: string | null }>;
   /** The names of the server, with the agent each is bound to. */
   names: ReadonlyArray<{ name: string; mode: string; on: boolean; answers: boolean }>;

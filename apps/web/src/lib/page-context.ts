@@ -4,11 +4,11 @@
 //
 // Two halves, kept apart because only one can be trusted:
 // - What a page IS (its name, its group, what it is for, what one of its entries is called) comes from nav.ts and this
-//   registry. `bun run gen` writes it for the Studio (apps/studio/src/studio/pages.json), and a request names only
-//   the route: the Studio puts the page's description into the Writer's instructions from its own copy.
+//   registry. `bun run gen` writes it for the Studio service (apps/studio/src/studio/pages.json), and a request names only
+//   the route: the Studio service puts the page's description into the Writer's instructions from its own copy.
 // - What a page SHOWS now (a list's counts, its chosen selects, its sort, what is typed in its filter, the entry its
 //   address names, the form it holds) can come from a link someone else made. It is sent as data, bounded and with
-//   nothing secret, and the Studio gives it to the model beside the person's message as untrusted: never as
+//   nothing secret, and the Studio service gives it to the model beside the person's message as untrusted: never as
 //   instructions (studio/page.py).
 // Nothing secret is told: a part named like a secret is dropped, anything shaped like a key is hidden, a select's
 // value is told only when it is one of that select's own choices, and on a page that can show a key or a password
@@ -35,10 +35,10 @@ export interface PageDeclaration {
   tools?: readonly string[];
   /**
    * The forms of the page that are not a lore entry's or a headline's (#481, step 5), by the kind a form names: what
-   * it is for, in words. The Studio tells the Writer these words, never what a browser says a form is.
+   * it is for, in words. The Studio service tells the Writer these words, never what a browser says a form is.
    */
   forms?: Readonly<Record<string, string>>;
-  /** The page holds a lore entry's form (of any kind of lore) or a headline's: the Studio takes no other form from it. */
+  /** The page holds a lore entry's form (of any kind of lore) or a headline's: the Studio service takes no other form from it. */
   holds?: "lore" | "news";
   /** The page can show a key or a password: its lists tell their counts and nothing else. */
   secrets?: true;
@@ -47,7 +47,7 @@ export interface PageDeclaration {
 /** The form tools of a lore entry's form (lib/form-tools.ts, lib/arc-tools.ts, lib/story-tools.ts, lib/suggest.ts). */
 const LORE_TOOLS = ["set_fields", "add_phase", "change_phase", "remove_phase", "add_world_change", "change_world_change", "remove_world_change", "set_rewards", "set_arc_plan", "set_story", "suggest_field"] as const;
 
-/** The page tools that take the person to another page (lib/page-tools.ts): offered on every page but the Studio's. */
+/** The page tools that take the person to another page (lib/page-tools.ts): offered on every page except the Writers' room. */
 export const MOVES = ["open_page", "open_entry"] as const;
 /** The page tool that sets a list's text filter (lib/page-tools.ts): offered on every page that tells a list. */
 export const FILTER = "set_filter";
@@ -112,9 +112,9 @@ export interface ListReport {
   typed: string;
 }
 
-/** What the Writer is told of the page a request comes from. The Studio's `PageState` (apps/studio/src/studio/page.py). */
+/** What the Writer is told of the page a request comes from. The Studio service's `PageState` (apps/studio/src/studio/page.py). */
 export interface PageShown {
-  /** The route: the pattern of the page's address. What the page is, the Studio knows from it. */
+  /** The route: the pattern of the page's address. What the page is, the Studio service knows from it. */
   route: string;
   /** The entry the address names, by itself: hidden when it is not the shape of one or is shaped like a key. */
   entry?: string;
@@ -123,7 +123,7 @@ export interface PageShown {
   tools: string[];
 }
 
-// The bounds of what is told, in characters (code points): the page cuts, and the Studio refuses more (page.py holds the
+// The bounds of what is told, in characters (code points): the page cuts, and the Studio service refuses more (page.py holds the
 // same numbers).
 export const ENTRY_MAX = 80;
 export const FACTS_MAX = 20;
@@ -181,7 +181,7 @@ export function routeAt(pathname: string): { route: string; param?: string } | u
   return found ? { route: found.route, ...(found.param !== undefined ? { param: found.param } : {}) } : undefined;
 }
 
-/** The page tools a route may offer: its forms', MOVES everywhere but the Studio's page, and FILTER where it tells a list. */
+/** The page tools a route may offer: its forms', MOVES everywhere except the Writers' room, and FILTER where it tells a list. */
 export function toolsOf(route: string): string[] {
   const page = PAGES[route];
   if (!page) return [];
@@ -190,22 +190,22 @@ export function toolsOf(route: string): string[] {
   return [...new Set([...(page.tools ?? []), ...moves, ...filter])].sort();
 }
 
-/** What the service tells the Writer a route is: from the menu, or the route's own words. Generated for the Studio. */
+/** What the service tells the Writer a route is: from the menu, or the route's own words. Generated for the Studio service. */
 export interface PageInfo {
   name: string;
   group: string;
   about: string;
   entry?: string;
   fresh?: true;
-  /** The page tools it may offer (toolsOf): the Studio takes no other from a request that names this route. */
+  /** The page tools it may offer (toolsOf): the Studio service takes no other from a request that names this route. */
   tools: string[];
   /** Its plain forms, by kind: what each is for (PageDeclaration.forms). */
   forms?: Record<string, string>;
-  /** It holds a lore entry's form or a headline's (PageDeclaration.holds). The Studio takes no form of another kind from it. */
+  /** It holds a lore entry's form or a headline's (PageDeclaration.holds). The Studio service takes no form of another kind from it. */
   holds?: "lore" | "news";
 }
 
-/** Every page by its route, as the Studio knows it (`bun run gen` writes apps/studio/src/studio/pages.json). */
+/** Every page by its route, as the Studio service knows it (`bun run gen` writes apps/studio/src/studio/pages.json). */
 export function registry(): Record<string, PageInfo> {
   const menu = new Map<string, { item: NavItem; group: string }>();
   for (const group of NAV) for (const item of group.items.flatMap((i) => [i, ...(i.tabs ?? [])])) menu.set(item.to, { item, group: group.group });

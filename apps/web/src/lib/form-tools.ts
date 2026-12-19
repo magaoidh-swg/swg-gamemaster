@@ -26,7 +26,7 @@ import { writeSchedule, type ScheduleForm } from "./schedule";
 import { headlineSet } from "./theme-time";
 import { LEVEL_MAX, LEVEL_MIN, levelsProblem, SIDES, takesScope, takesWho } from "./scope";
 
-/** A tool as the page offers it to the Writer: the Studio takes no name from a page that is not on its list (studio/forms.py). */
+/** A tool as the page offers it to the Writer: the Studio service takes no name from a page that is not on its list (studio/forms.py). */
 export interface FormTool {
   name: string;
   description: string;
@@ -50,7 +50,7 @@ export interface FormLists {
 /**
  * How many times the page posts a turn again after a form tool ran. assistant-ui stops at 2 unless told. An arc
  * is written row by row (its words, each phase, each world change, what a phase pays, how it can end), and a
- * refused call is made again: a turn that runs out of steps is left waiting until the Studio ends it.
+ * refused call is made again: a turn that runs out of steps is left waiting until the Studio service ends it.
  */
 export const FORM_STEPS = 40;
 
@@ -337,7 +337,7 @@ export const fieldLabel = (name: string): string => LABELS[name] ?? name;
 /** What the person reads under the box when the Writer's values were refused: "Refused: Title: 3 over …". */
 export const refusedLine = (problems: readonly string[], labels: Readonly<Record<string, string | undefined>> = LABELS): string => `Refused: ${problems.map(labelledBy(labels)).map(sentence).join(" ")}`;
 
-/** What went wrong with a turn, as a sentence: the Studio's own words where it gave them, never its JSON. */
+/** What went wrong with a turn, as a sentence: the Studio service's own words where it gave them, never its JSON. */
 export function problemWords(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   const answered = /^Status (\d+): (.*)$/s.exec(message);

@@ -67,7 +67,6 @@ import {
   WORLD_ACTIONS,
   WORLD_ID,
   SCENE_LIFE_MAX_MS,
-  STORY_WAKE_GAP_MS,
   ARC_NOTE_MAX,
   CHRONICLE_PLANETS,
   CHRONICLE_TASKS_MAX,
@@ -1123,11 +1122,11 @@ export function createGm(given: GmDeps) {
     const what = spec ? worldText(spec) : c.kind;
     try {
       if (spec?.kind === "gcw") {
-        // the game keeps the score: taking it back is the same points for the other side
-        if (c.state === "applied") {
-          const reply = await worldCall(spec.region ? undefined : spec.planet, { action: "gcw", side: spec.side === "imperial" ? "rebel" : "imperial", points: spec.points, region: spec.region, scene: spec.region ? undefined : spec.planet, x: spec.region ? undefined : spec.x, z: spec.region ? undefined : spec.z }, signal);
-          if (!reply.ok) throw new Refusal(reply.text);
-        }
+        // Retire the phase's record. The game keeps every submitted point, and there is no bridge call to undo it.
+        const result = c.state === "applied" ? "phase ended, war points stay" : "phase ended before points were submitted";
+        await store.updateWorldChange(c.id, { state: "removed", result }, now);
+        if (c.arc) await store.addArcLog(c.arc, "world", `${result}: ${what}`, now);
+        return `${c.id}: ${result} (${what})`;
       } else if (spec?.kind === "weather") {
         // The undo sets what the verb said was there. A planet started again since, and not set again, is clear already.
         const view = boot && c.state === "applied" ? await zones.look(false, signal) : undefined;
@@ -1182,8 +1181,8 @@ export function createGm(given: GmDeps) {
   /**
    * The off contract's second part (docs/design/gm-bridge-protocol.md): what the lease does not take back, given back.
    * Each world change that set a planet's weather sets it back to what the game said was there (one whose earlier weather
-   * is not known is left, and said); each that moved the war score gives the same points to the other side. Both wait,
-   * marked given back, and are set again when the game master is switched on (`syncWorld`). The login message this service
+   * is not known is left, and said). War points stay submitted. Weather is marked given back and set again when the
+   * game master is switched on (`syncWorld`). The login message this service
    * set is cleared, and set again when it is switched on (verbs.ts). Run in the world's own turn, so nothing re-applies
    * them meanwhile; by `deadline` at a stop. Kept for the Setup page.
    */
@@ -1198,11 +1197,15 @@ export function createGm(given: GmDeps) {
         const spec = specOf(c);
         if (spec?.kind !== "weather" && spec?.kind !== "gcw") continue;
         const what = `${c.id} (${worldText(spec)})`;
+        if (spec.kind === "gcw") {
+          notDone.push(`${what}: the war points stay in the game's score`);
+          continue;
+        }
         if (deadline !== undefined && now() >= deadline) {
           notDone.push(`${what}: not given back before the stop's deadline`);
           continue;
         }
-        if (spec.kind === "weather" && !(await store.kvGet(weatherWasKey(c.id)))) {
+        if (!(await store.kvGet(weatherWasKey(c.id)))) {
           notDone.push(`${what}: the weather before it is not known, so it is left as it is`);
           continue;
         }
@@ -1212,7 +1215,7 @@ export function createGm(given: GmDeps) {
           continue;
         }
         await store.updateWorldChange(c.id, { state: "wanted", result: GIVEN_BACK }, d.iso());
-        done.push(spec.kind === "weather" ? `${what}: the weather is set back` : `${what}: the same points given to the other side`);
+        done.push(`${what}: the weather is set back`);
       }
       const login = await verbs.giveBackLogin(signal);
       if (login.done) done.push(login.done);
@@ -1231,7 +1234,7 @@ export function createGm(given: GmDeps) {
   }
 
   const giveBackLines = (back: GiveBack): string[] => [
-    ...(back.done.length ? [`given back: ${back.done.join("; ")}`] : ["nothing to give back: this service had set no weather, war score or login message"]),
+    ...(back.done.length ? [`given back: ${back.done.join("; ")}`] : ["nothing to give back: this service had set no weather or login message"]),
     ...(back.notDone.length ? [`NOT given back: ${back.notDone.join("; ")}`] : []),
   ];
 
@@ -2139,7 +2142,8 @@ export function createGm(given: GmDeps) {
       return asyncVerb("timer_close", { player, page }, { tool: "narrate", player, detail: `countdown bar closed for ${player}${page ? ` (page ${page})` : ""}`, undoable: false }, signal, (ev) => closeSentence((out ? (out.close = readClose(ev.ok !== false, ev.detail ?? "")) : readClose(ev.ok !== false, ev.detail ?? "")), player));
     }
     if (p.title !== undefined && p.title !== null && p.title !== "") throw new Refusal("title: the countdown bar has no title; say in text what the seconds count");
-    const text = oneLine(p.text, "text (the bar's prompt)", NARRATE_MAX.timer);
+    const prompt = oneLine(p.text, "text (the bar's prompt)", NARRATE_MAX.timer);
+    const text = oneLine(prompt.replace(/[:\s]+$/, ""), "text (the bar's prompt)", NARRATE_MAX.timer);
     const seconds = wholeIn(p.seconds, "seconds (the bar's whole time)", 1, TIMER_SECONDS_MAX);
     const elapsed = wholeIn(p.elapsed, "elapsed (the seconds already gone)", 0, seconds - 1, 0);
     await verbs.needAnswer("narrate how=timer", "narrateTimer", signal);
@@ -4323,31 +4327,6 @@ export function createGm(given: GmDeps) {
     },
 
     /**
-     * A player is back in the game. When they have an open story, the game is asked to write a
-     * "story" event, which the agent's channel turns into a message: the agent wakes with no tell
-     * from the player and can stage what their story needs next. At most once per player in half
-     * an hour (the game reports a login on every planet change). Never throws.
-     */
-    async wakeFor(player: string, signal?: AbortSignal): Promise<boolean> {
-      try {
-        const store = await stories();
-        const open = await store.listStories({ player, status: "open" });
-        const story = open[0];
-        if (!story) return false;
-        const key = `wake:${player}`;
-        const last = await store.kvGet(key);
-        const now = d.iso();
-        if (last && Date.parse(now) - Date.parse(last) < STORY_WAKE_GAP_MS) return false;
-        await store.kvSet(key, now);
-        const reply = await d.bridge("wake", { player, story: story.id, title: story.title.slice(0, 80) }, signal);
-        return reply.ok;
-      } catch (e) {
-        console.error(`[swg-gamemaster] a returning player's story did not wake the agent: ${e instanceof Error ? e.message : String(e)}`);
-        return false;
-      }
-    },
-
-    /**
      * stop: the stop switch. Every running arc is suspended and every live scene is ended.
      * What stays: world changes (they belong to the suspended arcs), quests in journals, stories.
      */
@@ -4373,7 +4352,7 @@ export function createGm(given: GmDeps) {
       for (const r of alone) await store.setSetting(pausedKey(r.name), pauseValue(`Stop everything: ${why}`), who, now);
       if (alone.length) out.push(`paused what ${alone.map((r) => `the ${r.name} mode`).join(" and ")} may do alone: a person resumes it on the Agents page or the Now page.`);
       // #539: the game master is switched off in the game. The lease is given up on every game server: no player is
-      // observed there, and what the bridge placed removes itself within 30 seconds; the weather, the war score and the
+      // observed there, and what the bridge placed removes itself within 30 seconds; the weather and the
       // login message it set are given back. A person switches it on again.
       out.push(...(await switchOffInGame(`Stop everything: ${why}`, who, signal)));
       // every scene that can still be alive: staged in the last three hours, and not ended since
@@ -4439,7 +4418,7 @@ export function createGm(given: GmDeps) {
           else all.push(c);
         }
         if (!all.length) return did;
-        // switched off in the game: nothing is placed or set again (the weather and the war score were given back), and
+        // switched off in the game: nothing is placed or set again (the weather was given back), and
         // nothing placed is looked at (the game removes it by itself without the lease)
         if (await offInGame()) return did;
         const view = await zones.look(true, signal);
@@ -5465,7 +5444,6 @@ export function createGm(given: GmDeps) {
             await verbs.windowsGone(ev.player, ev.ts, "login");
             await api.payPending(ev.player.toLowerCase(), signal); // what an arc owes them from while they were away
             await phaseBar.login(ev.player, signal); // the countdown bar went with the logout: shown again with the time already gone
-            await api.wakeFor(ev.player.toLowerCase(), signal);
             // the windows to choose a reward: one is offered once the whole login is handled (choices.loginEnd)
             continue;
           }
@@ -5757,7 +5735,7 @@ export function createGm(given: GmDeps) {
     /**
      * The game master switched on or off in the game (#539), by a person on the Setup page. Off: the latch, so no renewal
      * starts, then the lease given up on every game server process (the game observes no player and removes what the
-     * bridge placed within 30 s), and the weather, the war score and the login message this service set given back. On:
+     * bridge placed within 30 s), and the weather and the login message this service set given back. On:
      * the lease taken again, and what was given back set again. Answers the lease as it is after, with what was and was
      * not given back.
      */
@@ -5773,7 +5751,7 @@ export function createGm(given: GmDeps) {
     },
 
     /**
-     * A graceful stop of the service (stop.ts), within its one deadline: the weather, the war score and the login message
+     * A graceful stop of the service (stop.ts), within its one deadline: the weather and the login message
      * this service set given back, as the off contract says. One line for each, and for what could not be.
      */
     async giveBackAtStop(signal: AbortSignal, deadline: number): Promise<string[]> {
