@@ -18,7 +18,9 @@ This skill is section 4 as steps.
    ([AGENTS.md](../../../AGENTS.md) section 7, then
    [game-systems.md](../../../docs/proposals/game-systems.md)). Read
    [what we know about the engines](../../../docs/knowledge/README.md) for the area you touch.
-3. **A branch for the issue**, from `origin/main`. One issue, one branch, one pull request.
+3. **A worktree and a branch for the issue**, from `origin/main`
+   (`git worktree add <folder> -b <branch> origin/main`), never in the main checkout. Why: other
+   agents work in the same clone at the same time. One issue, one branch, one pull request.
 4. **A store migration?** Say in the issue which number the change takes, before you write it
    (skill `gm-store`).
 5. **Write the change with its tests.** Rules go in a file without React or I/O and get unit
@@ -47,6 +49,10 @@ This skill is section 4 as steps.
     `Closes #<n>`: GitHub would close the issue at the merge, before anyone saw the change
     deployed (step 13). Title: `feat: …`, `fix: …`, `docs: …` or `chore: …`, with the issue
     number.
+    - A change the game or a page must show ends its pull request (and a builder's final report)
+      with a short **dev checklist**: lettered checks, each with the call and the reply or sight
+      it expects. Why: one test session per release runs every merged change's list in turn,
+      instead of a client for each change.
 11. **Wait for CI.** If `main` moved and there is a conflict, merge `origin/main` into the branch
     and resolve; do not rebase a branch someone is reviewing.
     Pull requests made side by side each add their entry at the top of `## Unreleased`, so each
@@ -57,6 +63,10 @@ This skill is section 4 as steps.
     merge your own pull request once CI is green and you tried the change (AGENTS.md section 6,
     item 5). A pull request left open waiting for a person is unfinished work. Only a conflict
     with a principle of AGENTS.md section 2 stops a merge; say so in the pull request.
+    - **A builder that works for a lead hands its pull request back unmerged**; the lead merges.
+      Why: the lead reviews and orders the merges of several builders.
+    - **Never `gh pr merge --auto`.** `main` requires no checks, so it merges at once, before CI
+      ran. Wait for `gh pr checks` to pass, then merge.
 13. **Verify it on a test stack, smoke-check the deploy, then close the issue.** The issue stays
     open after the merge. The change is seen working on a **test stack** (a second game and game
     master stack beside the deployed ones, never connected to them) running the version that will
@@ -97,6 +107,10 @@ This skill is section 4 as steps.
   its row in `docs/history/README.md` (`tests/docs.test.ts` asks for it), and list in the pull request every failed scenario and every one under **Broke**. A failure is a finding:
   run it once more, then file it as an issue and fix it before the release; it is never a reason to
   loosen a scenario.
+  - **Most turns `undelivered`?** The scenarios' made-up game (`drivers/swg-source/scenarios/game.ts`)
+    must answer `hello` as the bridge the service requires (`helloTen` of
+    `drivers/swg-source/hello.fixture.ts`). Why: otherwise the service refuses every bridge call
+    and the turns fail for a reason that is not the model (0.59.0, #597).
 - After that merge, the tag `v<version>` publishes the three images (`.github/workflows/ci.yml`,
   job `image`). The tag is annotated, on the merge commit, with the message `Server <version>`
   (`git tag -a v<version> -m "Server <version>" origin/main`): this repository refuses a tag without a message.
@@ -109,7 +123,8 @@ This skill is section 4 as steps.
   for, and a reset of the store or of the game's database is allowed, said in the closing comment.
 - **An unreleased image on a test stack, before any deploy.** CI publishes
   `ghcr.io/magaoidh-swg/swg-gamemaster{,-web,-studio}:sha-<12>` (and `:edge`) for every push to
-  `main`. On the test stack: set its game master version to `sha-<12>` of the commit, pull the
+  `main` whose `check`, `studio` and `web` jobs pass: a pull request gets none, and a red `main`
+  gets none (fix `main` first). On the test stack: set its game master version to `sha-<12>` of the commit, pull the
   three images, recreate the three services (not the game, not the store), check that the web
   application and the overview show that version and that `hello` answers for the test game, run
   the issue's check. A branch that is not merged: build the three images locally from the
@@ -124,6 +139,9 @@ This skill is section 4 as steps.
   with health and one smoke check.
 - After the images are published and deployed, each issue the release carries is closed by
   step 13, or left open with what is missing.
+  - Before the deploy, prepare each issue's closing material: a status for every "Done when"
+    point (shown, test-defined, or the one check missing and its kind) and a draft comment with
+    placeholders for the deployed versions. Why: closing after the deploy is then one pass.
 
 ## Rules that are easy to break
 

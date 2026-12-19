@@ -190,8 +190,9 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   `phase 1`): a form tells its lists what to open with `PartsTelling` (a refused save, the Writer's problems,
   `changedParts` of what the Writer set), and a list inside a part reads where it is from the part around it. A
   refusal of a story or an arc carries the path of each problem's part (`located`, `packages/core/located.ts`):
-  a new check of a story or an arc gives one beside its sentence; the page reads words (`wordsWhere`) only for a
-  refusal that has none (a tool's, the Writer's). Rows are keyed by `parts.key(i)`, never by index. A
+  a new check of a story or an arc gives one beside its sentence, and a new route that refuses part of a form
+  sends it (`POST /api/content` and `/api/content/check` do), so the page opens and marks that part; the page
+  reads words (`wordsWhere`) only for a refusal that has none (a tool's, the Writer's). Rows are keyed by `parts.key(i)`, never by index. A
   folded part's body stays drawn (`hidden`), so its fields and its own lists keep their state; a browser test reads a
   part's button by `[data-part='…'] > div:first-child > button`, since its body holds the buttons of the parts inside it.
   Anything that grows with use or with the game's traffic is never one of these: it is the shared table.

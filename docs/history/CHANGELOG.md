@@ -6,6 +6,11 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The 0.59.0 cycle's lessons are in the agents' skills** (`gm-workflow`, `gm-checks`, `swg-source-bridge`,
+  `swg-source-engine`, `gm-studio`, `gm-web-page`, `gm-in-game-test`): worktrees, no auto-merge, the dev checklist
+  in each pull request, the known Windows-only test failures, the bridge's accepted-then-result verbs, windows and
+  the one-pass deploy of a wire change, proposals that show what Use fills, and the release's one checklist session.
+
 - **Review more Writer proposals** (#481). Ticket notes and closing text wait for Use before they fill the draft. Roadmap dates for an arc can be used together. Proposed tell names go through the same format check as typed ones. Rules can propose restoring an agent tool through the existing password check.
 
 - **GM bridge 10 is published** as the release

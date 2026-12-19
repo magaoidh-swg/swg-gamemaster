@@ -35,6 +35,27 @@ skill `swg-source-engine` first.
 5. Add a read alongside every change.
 6. Keep the diff small: the scripts live in a fork.
 
+What bridge 10's trials taught (2026-12-19):
+
+- **`OK <id> accepted` is not done.** Many verbs accept at once and report the outcome later as a
+  `result` event; "it opened" or "it placed" is said only after that result says so, and a result
+  that never comes counts as not done. Why: the game can still refuse (no lease, a clean running).
+- **The game process that holds the character decides.** The lease is checked there and a window
+  opens there; the service asks every listed process to hold the lease before a window, and
+  treats the game's own refusal as final. Why: a forwarded request reaches a process that may hold
+  no lease, and a window opened without one never answers.
+- **A window answers only before its end and under the lease it was opened under**, and the
+  service gives each opening its own id (`rc-<chronicle>-<n>`, `qs-…-<n>`). Why: a late or stale
+  click must not count for a newer opening.
+- **A refusal is one sentence in the protocol's form**, naming what was wrong and what happens
+  next (`ERROR <id> <field>: <why>`, `ok:false` with `detail`).
+- **In the fork: only the bridge's own files**, the smallest diff, no new edit to a stock script,
+  and new state in script variables or a JVM system property, not new persistent objvars. Why: a
+  handback must find nothing new to clean. Work on the fork's `magaoidh`; `master` mirrors upstream.
+- **A wire change needs both sides, deployed in one pass** (service and game image, nobody
+  online). Why: when `hello` lacks a mark the service requires, it refuses every bridge call but
+  `hello`, `ping`, `whois`, status and the lease's renewal (0.59.0).
+
 And from the engine: the method's name must not occur in `game any runScript gm.gm_bridge`
 ([console limits](../../../docs/knowledge/console-call-limits.md)); a console handler has no self
 ([what that rules out](../../../docs/knowledge/console-handler-has-no-self.md)); a script you
@@ -79,7 +100,10 @@ endings.
   (`scripts/bridge-release.mjs` refuses a commit of the fork that changed a file it does not name).
   The fork's commit is tagged `gm-bridge-<VERSION>`, and the release is cut from the tag
   ([bridge/README.md](../../../bridge/README.md), "Cut a release"). A tag and a GitHub release of a
-  fork are the owner's to make, or to ask for.
+  fork are the owner's to make, or to ask for. The src tag is a commit of its own (bridge/README.md,
+  "The src tag"): the script refuses the src fork's branch tip.
+- **Installing over an older bridge is refused** by the release's `install.sh`, which changes
+  nothing: take the old bridge out first (its uninstall steps), then install.
 - `bun /app/swg-source-mcp.mjs --bridge-check` (in the service's container, or `bun
   dist/swg-source-mcp.mjs --bridge-check` with the service's settings) asks the running game `hello`
   and says whether its bridge is all the service uses: exit code 0, 1 or 2.
