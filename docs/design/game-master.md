@@ -2386,7 +2386,9 @@ The ruleset's three switches say who may ask what:
 "The team" is a sender on the told name's own list (access `list`), or one the game says is an admin
 now (`ctx.team`: `inspect` on SWG-Source, the admin level on Core3, remembered three minutes).
 Testing requires the game to confirm admin status for requests reserved to the team. A list then
-controls who may tell the name. If the game cannot confirm admin status, preflight refuses the call. **A request is made only in a
+controls who may tell the name. If the game cannot confirm admin status, preflight refuses the call.
+Changing from Testing to Custom asks for the password again if either request switch stays set to
+The team, because a name's list can then count as team membership. **A request is made only in a
 turn a player asked**: a turn the game or the clock started acts on its character only, and its
 request is refused ("nobody asked, so it is refused, and not kept for approval"); a call with a key
 outside a turn makes none, whatever the key. A ticket's approved plan (Support) is a person's yes: it

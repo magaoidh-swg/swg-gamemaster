@@ -120,6 +120,11 @@ describe("the ruleset in the data API", () => {
     expect((await store.settings())["ruleset.forSelf"]).toBeUndefined();
     // from Personal, Testing is stricter: one click
     expect((await post({ ruleset: "testing" })).status).toBe(200);
+    // Choosing Custom with the same switch values is looser here because its names can define team membership.
+    const custom = await post({ ruleset: "custom" });
+    expect(custom.status).toBe(403);
+    expect(await json(custom)).toMatchObject({ again: true, error: expect.stringContaining("What a player may ask that touches another player; What a player may ask that touches everyone") });
+    expect((await post({ ruleset: "custom", password: PASSWORD })).status).toBe(200);
     // a switch of Custom toward its last value asks too
     expect((await post({ ruleset: "official" })).status).toBe(200);
     expect((await post({ ruleset: "custom", switches: { code: "on" } })).status).toBe(403);

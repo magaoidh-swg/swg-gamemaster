@@ -468,7 +468,12 @@ export function planRuleset(now: RulesetNow, change: RulesetChange, config: Rule
   const writes: Array<[string, string | undefined]> = [];
   if (now.ruleset !== "custom" || now.from !== "saved") writes.push([RULESET_KEY, "custom"]);
   for (const id of SWITCH_IDS) if (given[id] !== undefined) writes.push([switchKey(id), given[id]]);
-  return { writes, after, ruleset, loosens: loosened(now.switches, after), cleared: false };
+  const loosens = loosened(now.switches, after);
+  if (now.ruleset === "testing") {
+    // Custom can use a name's character list as team membership. Testing requires game admin status.
+    for (const id of ["forOthers", "forWorld"] as const) if (after[id] === "team") loosens.push(id);
+  }
+  return { writes, after, ruleset, loosens, cleared: false };
 }
 
 /** A switch's value in words: "The team". */
