@@ -265,7 +265,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Turn the game started",
         means:
-          "A turn that no tell started: a line heard or a fight in a scene, a quest of the game master's finished, something it placed found, a player with an open story back in the game, a player's answer in a window a turn opened, or a person's decision on a call a turn asked for. It runs as that agent's name, only while the agent is on, at most so many a day, and acts for that one player. The player gets no notices and is sent nothing, unless it answers a turn whose answer was sent: its answer is a note on the Turns page. Each event starts one turn at most. Example: kira says \"Where is Pell?\" to an actor of the game master's scene; turn 31, started by what a scene sensed, has the actor answer her.",
+          "A turn that no tell started: a line heard or a fight in a scene, a quest of the game master's finished, something it placed found, a player's answer in a window a turn opened, or a person's decision on a call a turn asked for. It runs as that agent's name, only while the agent is on, at most so many a day, and acts for that one player. The player gets no notices and is sent nothing, unless it answers a turn whose answer was sent: its answer is a note on the Turns page. Each event starts one turn at most. Example: kira says \"Where is Pell?\" to an actor of the game master's scene; turn 31, started by what a scene sensed, has the actor answer her.",
       },
       {
         word: "Client housekeeping",

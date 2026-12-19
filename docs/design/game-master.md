@@ -717,10 +717,10 @@ stateDiagram-v2
 | The resource types, harvesters and market listings themselves | The game's own database. The service reads it and never writes it | Yes | Yes | Yes |
 | The resource report: the newest reading whole, older readings as one line each, a type's asking prices whenever they changed, and what changed between readings | The store (tables `resource_reading`, `resource_price`, `resource_change`), for 30 days | Yes: the days left stand still while the game is down | Yes: the next reading is compared with the stored one | Yes |
 
-One row is the weak point today: scenes do not outlast a restart or an absence. The story store
-remembers what was staged, and when a player with an open story comes back the agent is woken to
-stage it again (section 8), but that is a model's turn, not a guarantee. World changes are the
-opposite case: nothing in the game is saved, and the service puts them back by rule.
+A scene's actors and spawned creatures disappear after a restart or an absence. An approved
+playable story sets up its current step again by rule. For an agent-led story, the story store
+remembers what was staged. The agent can read it when the player tells it again. The service
+also puts back world placements by rule. War points are stored by the game and stay there.
 
 ## 6. Flows
 
@@ -2772,7 +2772,6 @@ own agent, in the lane of the player it concerns:
 |---|---|---|---|
 | A scene's actors sensed what a player did: a line heard, an attack, half or low health, a defeat, a gift. One turn for each player and scene per read, at most six moments; a scene of a story the server runs only for a spoken line; characters that answer by themselves (`wv-`, `sv-`) never | `scene` | The game master's name answered here | A note on the Turns page; it speaks through actors and narrate |
 | A quest the game master wrote was completed or abandoned (a chronicle this server keeps); something it placed was found | `quest` | The same | The same |
-| A player with an open story is back (the event the service asks the game to write at login, at most once in half an hour) | `story` | The same | The same |
 | A player answered, or closed, a window a turn opened (`ask`, or a ticket's "is it fixed?") | `answer` | The turn that opened it: its name, mode and lane | Sent to the player when that turn's was |
 | A person approved or refused a call or a ticket's plan that a turn asked for (`approval.turn`) | `decided` | The turn that asked | The same: Support tells the player the outcome without being asked again |
 | **Core3**: the game's own line in the agent inbox: a death, a badge, a help ticket, a login with something open (`drivers/core3/events.ts`, issue #264) | `game` | The first name answered here that ticked that kind on the Agents page (`name.events`, migration 34) and takes a tell from the character, by its access and the admin level of the game's online file | A note on the Turns page |

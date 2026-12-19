@@ -512,7 +512,7 @@ page. A Studio with `STUDIO_RUNNER=false` runs no review: the run stays queued.
 
 **The game master answered here.** A name bound to the game master mode and answered here also
 takes the game's events: a line heard or a fight in one of its scenes, a quest it wrote finished,
-something it placed found, a player with an open story back in the game. Each starts a quiet turn
+or something it placed found. Each starts a quiet turn
 (nothing is sent to the player; the turn's note is on Turns), at most "Turns the game's events
 start in a day" (60 by default) while the Game master agent is on. Switch the name off to take no
 requests from players; events still reach it. A person's decision on a call a turn asked for, and

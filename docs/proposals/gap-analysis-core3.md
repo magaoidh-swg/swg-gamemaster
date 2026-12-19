@@ -405,11 +405,10 @@ flowchart LR
   rather than guesses. Small, Lua only.
 - **Driver side.** Parse the events in the intake and hand them to a wake intake as
   `drivers/swg-source/wake.ts` does (move the shared part to `packages/core` first, as #244 did for
-  the desk). Kinds: `story` (a login of a player with an open story), `ticket`, and a quiet periodic
-  turn. Hold them to the name's limits (turns a day, cents a day).
-- **Done when** a test character with an open story logs in on the deployed server and the Turns
-  page shows a turn started by the game's event, and a help ticket from the headless client shows
-  as a turn.
+  the desk). Kinds: `ticket` and a quiet periodic turn. Hold them to the name's limits (turns a
+  day, cents a day). A login by itself starts no model turn.
+- **Done when** a help ticket from the headless client shows as a turn, and logging in with an
+  open story leaves the Turns list unchanged.
 
 ### P2. A key that opens the agent chat and nothing else
 
