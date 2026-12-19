@@ -1,6 +1,6 @@
 {
   "name": "swg-gamemaster",
-  "version": "0.58.0",
+  "version": "0.59.0",
   "private": true,
   "description": "MCP server for Star Wars Galaxies game servers (one driver per engine), its skills and system prompts",
   "scripts": {

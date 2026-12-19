@@ -6,6 +6,27 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.59.0
+
+**The service speaks the final GM bridge 10, and only it.** The lease, interests, the game's own effects and what the
+bridge left (#539, #556, #558, #542, #540, #538, #395); what a placed creature pays and templates with scripts of their
+own (#566); windows that end where the game ends them (#566); rule profiles by the kind of server (#511); queued story
+starts, quest budgets and shared story reservations (#549, #570); what fits and why (#557); direct loot grants (#392);
+the countdown bar of a phase's last hour and who holds a war region as a fact (#396, #499); a phase's character that
+offers its story (#500); Story content, the Writers' room and Server lore (#512); the Writer proposes a job's and an
+agent's model (#481, #586); a story's parts fold to one line each (#590).
+
+- **Store migrations 49 and 50, no upgrade path.** The store may be reset at deploy, and is the upgrade step for
+  outstanding quests, offer promises and reservations from before (#549, #570).
+- **One deploy for the service and the game.** The service refuses every bridge call but `hello`, `ping`, `whois`,
+  status and the lease's renewal against a bridge whose `hello` lacks `askEnds=1 gcwPending=1 leaseOpens=1`: the
+  service and the game image carrying GM bridge 10 final are deployed together, in one pass.
+- **Rule profiles changed.** Relaxed and Developer are gone: a store or a configuration that names either reads as
+  Official until a person chooses a profile on the Rules page.
+
+- **The scenarios' made-up game answers `hello` as bridge 10 final** (#597), as the tests' games do: on bridge 1
+  the service refused every bridge call of a scenario's turn, and the turns ended undelivered.
+
 - **Conversation, theater and fishing trial notes** (#397, #398, #568). The [conversation study](../proposals/actor-conversation.md) records that the stock window showed our text, with colour on some borrowed strings. The [theater study](../proposals/theater-set-pieces.md) records that a set is unsaved and removed with its master, and that children sit at the master's height. The [fishing study](../proposals/fishing.md) records that a catch was not proven and the dockhand reaction is not built.
 
 - **Windows end where the game ends them** (#566, bridge 10 `askEnds=1`). Every `ask` carries
