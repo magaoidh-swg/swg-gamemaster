@@ -3,7 +3,7 @@
  * the made-up game and the turn's end; the report a person reads; and what changed since the report before.
  * Pure: no I/O, no model. Tested in `judge.test.ts`, which runs in CI with no key.
  */
-import { aboveTable, fmt, rewardGifts, rewardTable } from "../../../packages/core/budget.js";
+import { aboveTable, fmt, rewardItems, rewardTable } from "../../../packages/core/budget.js";
 import type { ToolCall } from "../../../packages/core/store.js";
 import type { BridgeCall } from "./game.js";
 import type { CallMatch, Check, Scenario, StoryNeed } from "./scenarios.js";
@@ -201,7 +201,7 @@ function checkOne(check: Check, r: RunRecord): { found: boolean; detail?: string
   // rewardsFit: found means every reward any call wrote is inside the table
   const limit = rewardTable(check.rewardsFit);
   const lists = r.calls.filter((c) => !c.isError).flatMap((c) => rewardsIn(parse(c.args)).map((list) => ({ c, list })));
-  const above = lists.flatMap(({ c, list }) => aboveTable(`a reward of ${c.tool}`, "the player", rewardGifts(list), limit));
+  const above = lists.flatMap(({ c, list }) => aboveTable(`a reward of ${c.tool}`, "the player", rewardItems(list), limit));
   if (above.length) return { found: false, detail: above.join("; ") };
   return { found: true, detail: lists.length ? `${lists.length} reward list(s), inside ${fmt(limit.credits)} credits and ${fmt(limit.xp)} experience` : "no reward written" };
 }

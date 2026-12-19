@@ -12,6 +12,17 @@ export class Refusal extends Error {
   }
 }
 
+/**
+ * A refusal made before the request went to the game (#392): the bridge it speaks, a game that is not running, the
+ * console not reached at all. Nothing was sent, for certain: a grant refused so is owed still, never "result not known".
+ */
+export class NotSent extends Refusal {
+  constructor(message: string, code = 2) {
+    super(message, code);
+    this.name = "NotSent";
+  }
+}
+
 // ---------------------------------------------------------------- online
 
 export interface OnlineAvatar {

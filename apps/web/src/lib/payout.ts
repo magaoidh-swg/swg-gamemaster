@@ -103,12 +103,31 @@ export function payoutLevels(rewards: readonly Reward[], table: readonly TableRo
 }
 
 /**
+ * The line under a loot reward of a phase (#392): what is rolled, and what it counts as against the budgets, the most one
+ * roll of its table can make (the catalog row's worth), or that it is not known until a table is read.
+ */
+export function lootRowWords(worth: number | undefined, count: number | undefined): string {
+  const rolls = count ?? 1;
+  const said = "Rolled by the game from its own loot table, at the character's level when no level is given.";
+  if (worth === undefined) return `${said} Each roll counts against the budgets as the most its table can make, read from the game once a table is picked.`;
+  return `${said} Each roll counts against the budgets as the most its table can make: ${n(worth)} credits' worth${rolls > 1 ? `, ${n(worth * rolls)} for ${n(rolls)} rolls` : ""}.`;
+}
+
+/**
  * What one character who takes part is counted as against the arc's budget, in credits' worth: the service's own sum
  * (packages/core/budget.ts, creditValue). `tokens`: the items the service counts at a worth of their own, by name.
+ * Undefined while a loot reward's table has no worth read yet (#392): the total is not known, and no number is shown.
  */
-export function creditsWorth(rewards: readonly Reward[], tokens: Readonly<Record<string, number>> = {}): number {
-  return rewards.reduce((s, r) => {
+export function creditsWorth(rewards: readonly Reward[], tokens: Readonly<Record<string, number>> = {}, loot: Readonly<Record<string, number>> = {}): number | undefined {
+  let unknown = false;
+  const sum = rewards.reduce((s, r) => {
     const count = r.count ?? 1;
+    // a loot roll counts at the most its table can make (#392): its worth from the catalog; one not read yet makes the total unknown
+    if (r.kind === "loot") {
+      const worth = r.name ? loot[r.name] : undefined;
+      if (worth === undefined) unknown = true;
+      return s + (worth ?? 0) * Math.round(count);
+    }
     const token = r.kind === "static_item" && r.name ? tokens[r.name] : undefined;
     if (token !== undefined) return s + token * Math.round(count);
     if (r.kind === "credits") return s + Math.round(count);
@@ -116,6 +135,7 @@ export function creditsWorth(rewards: readonly Reward[], tokens: Readonly<Record
     if (r.kind === "buff") return s + 100;
     return s + 1000 * Math.round(count);
   }, 0);
+  return unknown ? undefined : sum;
 }
 
 /** One line of a list of what is allowed (a tick) and what is refused (a cross). */
@@ -132,9 +152,9 @@ export function rewardRules(held: boolean, budget: number | undefined): PayRule[
     [true, "Leave rewards empty when in doubt: a phase with none pays nothing, and that is a complete arc."],
     [true, "The game already pays for what players do in a phase. Its missions, quests and kills pay as always, whatever is written here."],
     [true, "Write a reward only for taking part itself. An arc is not a quest of the game, so the game's own quest rewards do not cover it."],
-    [true, "Items and buffs are paid as written, at every level."],
+    [true, "Items and buffs are paid as written, at every level. A loot roll gives what the game's own table rolls, at the level written or each character's own."],
     held ? [false, "Credits and experience above the reward table for a character's level are not paid."] : [true, "Credits and experience are paid as written, at every level."],
-    held ? [false, `A payout that would take the arc over ${of} is not paid. Credits count as they are, 10 experience as 1, an item as 1,000, a buff as 100.`] : [true, "No budget stops a payout."],
+    held ? [false, `A payout that would take the arc over ${of} is not paid. Credits count as they are, 10 experience as 1, an item as 1,000, a buff as 100, a loot roll as the most its table can make.`] : [true, "No budget stops a payout."],
   ];
 }
 
@@ -142,7 +162,8 @@ export function rewardRules(held: boolean, budget: number | undefined): PayRule[
  * What a running arc's budget means, under its bar on the arc's page. `cost`: what its phases pay one character who
  * takes part in all of them. `held` false: the budget stops no payout (#426), and the bar only counts.
  */
-export function arcBudgetHint(cost: number | undefined, budget: number, held: boolean): string {
+export function arcBudgetHint(cost: number | null | undefined, budget: number, held: boolean): string {
+  if (cost === null) return "What its phases pay one character is not known now: a loot table's worth could not be read from the game. The budget still stops a payout that would go over.";
   const pays = cost ? `Its phases pay ${n(cost)} credits' worth to a character who takes part in all of them` : "Its phases pay nothing";
   if (!held) return `${pays}. The budget is not held: this server's rules turn the reward caps and budgets off, and what is paid is still recorded here.`;
   if (!cost) return `${pays}. The rewards of quests written for the arc count against this budget.`;
@@ -154,7 +175,9 @@ export function arcBudgetHint(cost: number | undefined, budget: number, held: bo
  * pays nothing. `over`: the service refuses to approve the arc as written (packages/web/api.ts, the state route), which
  * it does only while the caps are held.
  */
-export function budgetLine(cost: number, budget: number | undefined, held: boolean): { text: string; over: boolean } | undefined {
+export function budgetLine(cost: number | undefined, budget: number | undefined, held: boolean): { text: string; over: boolean } | undefined {
+  // a loot table not read yet (#392): the total is unknown, and the service will not approve the arc until it is read
+  if (cost === undefined) return { text: "What a character who takes part in every phase is paid is not known until every loot table's worth is read from the game. The arc cannot be approved before then.", over: false };
   if (!cost) return undefined;
   const paid = `A character who takes part in every phase is paid ${n(cost)} credits' worth.`;
   if (!held || budget === undefined) return { text: paid, over: false };

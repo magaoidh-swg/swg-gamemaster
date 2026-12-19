@@ -6,6 +6,32 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Rewards rolled from the game's own loot tables** (#392). A reward of kind `loot` (a reviewed table, 1 to 50 rolls,
+  an optional level; without one the character's) can be written wherever rewards are: a chronicle's rewards and
+  choices, an arc phase's payout, a story quest's, branch's and `choose` rewards. It is paid through the same grant as
+  `grant kind=loot`. Drafts, checks and saves refuse what the grant would refuse, at the reward's path, with one check
+  for every place (the table's roll limit included); a field a reward does not take is refused. The budgets and a
+  story's reservation count each roll at the most its table can make (the `worth` of `catalog kind=loot`), read again
+  just before the roll: a rise is reserved when the budgets have room, and held for a person when not. A worth that
+  cannot be read is never guessed: arcs wait, writes are refused, and the arc form shows the total as not known. While
+  the reward caps are held, a roll is never above the character's level: a grant or a chronicle above it is refused, an
+  arc's payout rolls at the character's own level and says so. The arc form offers it, with the table from the catalog,
+  the rolls and the level, and says what a roll counts as.
+- **Every earned reward is owed until it is paid, once** (#392). Each reward of a completed chronicle, story quest, arc
+  or event payout is a row of its own with its origin, written in the same store step as the completion or the payout
+  (the arc's budget checked in that step), so two services on one store, or a failure part way, never pay twice or lose
+  one. Each try is owned by one service process and marked sent after every check, just before it goes. One the game
+  gave nothing for (a full inventory, a logout) keeps its promise and is paid at the next login or with the new
+  `grant action=pay_owed`; a stop after the store step and before the payment is paid by the minute's clock to a
+  character still in the world, with a reward's window never shown offered, once; one whose result is not known is never sent again nor counted paid by itself: its result is
+  read by request id and checked against the character and its ok, and otherwise only a person's record moves it
+  (`grant action=clear_unsettled outcome=given|not_given`). A held reward is released only by a person, under every
+  policy, for that reward at the worth shown (`pay_owed reward=… worth=…`). The quest after a completed one is written
+  once, in the place of what was reserved for it, and what it can pay above that is budgeted first. `history` lists
+  OWED REWARDS and every try whose result is not known. No backwards compatibility: store migration 51 drops
+  everything earned and not paid before this release (the old claims and owed rows, the quests' records and their
+  choices, every promise still held) and closes every arc and event payout not yet paid as NOT paid.
+
 ## Server 0.60.0
 
 **A service-only release on GM bridge 10.** The Writer's remaining form proposals (#481), window endings and
@@ -19,12 +45,10 @@ Testing's team-only refusal before a turn starts, login without a model turn, wa
 - **Kept in-game conversations start fresh once on upgrade.** The service records the effective rules on startup and clears older snapshots whose rules are unknown. No store reset is needed.
 - Fourth dev trial (#605): keep war points, start fresh conversations after rule changes, enforce Testing’s team-only requests, show the character builder on Settings, and fix or document login, countdown, NewsNet, notice and effect findings.
 - **Window endings after the third trial of bridge 10** (#596): no close and no warning after a handback clean that ended `cleaned` (the clean closed the window; one that `stopped` or `failed` ends no window); a close the service did not send is "closed in the game; the service does not know by whom"; `ask action=close` ends an agent's own question early (an operator's any; never a ticket's, a report's or an offer's), recorded once the game confirms; `world action=remove` refuses war points before any approval; the Writer answers about its own earlier proposals without a hedge; a lease end closes windows within about 40 s, and after a clean no `logout` event is written (the documents say so).
-
 - **The 0.59.0 cycle's lessons are in the agents' skills** (`gm-workflow`, `gm-checks`, `swg-source-bridge`,
   `swg-source-engine`, `gm-studio`, `gm-web-page`, `gm-in-game-test`): worktrees, no auto-merge, the dev checklist
   in each pull request, the known Windows-only test failures, the bridge's accepted-then-result verbs, windows and
   the one-pass deploy of a wire change, proposals that show what Use fills, and the release's one checklist session.
-
 - **Review more Writer proposals** (#481). Ticket notes and closing text wait for Use before they fill the draft. Roadmap dates for an arc can be used together. Proposed tell names go through the same format check as typed ones. Rules can propose restoring an agent tool through the existing password check.
 
 - **GM bridge 10 is published** as the release

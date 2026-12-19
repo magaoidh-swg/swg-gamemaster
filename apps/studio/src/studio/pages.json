@@ -1205,16 +1205,25 @@
                             "static_item",
                             "credits",
                             "xp",
-                            "buff"
-                          ]
+                            "buff",
+                            "loot"
+                          ],
+                          "description": "loot: rolls of one of the game's reviewed loot tables. The game decides what each roll makes; the budgets count each roll at the most its table can make (catalog kind=loot says it), and it is paid by grant kind=loot."
                         },
                         "name": {
                           "type": "string",
-                          "description": "static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). Not used for credits."
+                          "description": "static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). loot: a reviewed loot table, table or table:column (catalog kind=loot). Not used for credits."
                         },
                         "count": {
                           "type": "integer",
-                          "minimum": 1
+                          "minimum": 1,
+                          "description": "How many items (default 1), the amount of credits or xp, or for loot the rolls (1 to 50, default 1)."
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 90,
+                          "description": "loot: the level its table is rolled at. Left out: the character's level when it is paid. Not for the other kinds."
                         }
                       }
                     }
@@ -1242,16 +1251,25 @@
                             "static_item",
                             "credits",
                             "xp",
-                            "buff"
-                          ]
+                            "buff",
+                            "loot"
+                          ],
+                          "description": "loot: rolls of one of the game's reviewed loot tables. The game decides what each roll makes; the budgets count each roll at the most its table can make (catalog kind=loot says it), and it is paid by grant kind=loot."
                         },
                         "name": {
                           "type": "string",
-                          "description": "static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). Not used for credits."
+                          "description": "static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). loot: a reviewed loot table, table or table:column (catalog kind=loot). Not used for credits."
                         },
                         "count": {
                           "type": "integer",
-                          "minimum": 1
+                          "minimum": 1,
+                          "description": "How many items (default 1), the amount of credits or xp, or for loot the rolls (1 to 50, default 1)."
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 90,
+                          "description": "loot: the level its table is rolled at. Left out: the character's level when it is paid. Not for the other kinds."
                         }
                       }
                     }
@@ -1816,15 +1834,25 @@
                                         "static_item",
                                         "credits",
                                         "xp",
-                                        "buff"
-                                      ]
+                                        "buff",
+                                        "loot"
+                                      ],
+                                      "description": "loot: rolls of one of the game's reviewed loot tables. The game decides what each roll makes; the budgets count each roll at the most its table can make (catalog kind=loot says it), and it is paid by grant kind=loot."
                                     },
                                     "name": {
-                                      "type": "string"
+                                      "type": "string",
+                                      "description": "static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). loot: a reviewed loot table, table or table:column (catalog kind=loot). Not used for credits."
                                     },
                                     "count": {
                                       "type": "integer",
-                                      "minimum": 1
+                                      "minimum": 1,
+                                      "description": "How many items (default 1), the amount of credits or xp, or for loot the rolls (1 to 50, default 1)."
+                                    },
+                                    "level": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 90,
+                                      "description": "loot: the level its table is rolled at. Left out: the character's level when it is paid. Not for the other kinds."
                                     }
                                   }
                                 }
@@ -1852,16 +1880,25 @@
                                         "static_item",
                                         "credits",
                                         "xp",
-                                        "buff"
-                                      ]
+                                        "buff",
+                                        "loot"
+                                      ],
+                                      "description": "loot: rolls of one of the game's reviewed loot tables. The game decides what each roll makes; the budgets count each roll at the most its table can make (catalog kind=loot says it), and it is paid by grant kind=loot."
                                     },
                                     "name": {
                                       "type": "string",
-                                      "description": "static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). Not used for credits."
+                                      "description": "static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). loot: a reviewed loot table, table or table:column (catalog kind=loot). Not used for credits."
                                     },
                                     "count": {
                                       "type": "integer",
-                                      "minimum": 1
+                                      "minimum": 1,
+                                      "description": "How many items (default 1), the amount of credits or xp, or for loot the rolls (1 to 50, default 1)."
+                                    },
+                                    "level": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 90,
+                                      "description": "loot: the level its table is rolled at. Left out: the character's level when it is paid. Not for the other kinds."
                                     }
                                   }
                                 }
@@ -2091,20 +2128,27 @@
                       "static_item",
                       "credits",
                       "xp",
-                      "buff"
+                      "buff",
+                      "loot"
                     ],
-                    "description": "What is paid: credits and xp need count; static_item, xp and buff need name."
+                    "description": "What is paid: credits and xp need count; static_item, xp, buff and loot need name. loot: rolls of one of the game's reviewed loot tables; the game decides what each roll makes, and the budgets count each roll at the most its table can make."
                   },
                   "name": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_./:-]{1,200}$",
-                    "description": "The item (catalog kind=item), the experience type or the buff (catalog kind=buff), as the game names it. Not for credits."
+                    "description": "static_item: the item (catalog kind=item). xp: the experience type (catalog kind=xp). buff: the buff (catalog kind=buff). loot: a reviewed loot table, table or table:column (catalog kind=loot). As the game names it. Not for credits."
                   },
                   "count": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 2000000000,
-                    "description": "The amount of credits or experience, or how many of the item."
+                    "description": "The amount of credits or experience, how many of the item, or for loot the rolls (1 to 50, default 1)."
+                  },
+                  "level": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 90,
+                    "description": "loot: the level its table is rolled at. Left out: each character's level when it is paid. Not for the other kinds."
                   }
                 }
               }
@@ -2955,20 +2999,27 @@
                       "static_item",
                       "credits",
                       "xp",
-                      "buff"
+                      "buff",
+                      "loot"
                     ],
-                    "description": "What is paid: credits and xp need count; static_item, xp and buff need name."
+                    "description": "What is paid: credits and xp need count; static_item, xp, buff and loot need name. loot: rolls of one of the game's reviewed loot tables; the game decides what each roll makes, and the budgets count each roll at the most its table can make."
                   },
                   "name": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_./:-]{1,200}$",
-                    "description": "The item (catalog kind=item), the experience type or the buff (catalog kind=buff), as the game names it. Not for credits."
+                    "description": "static_item: the item (catalog kind=item). xp: the experience type (catalog kind=xp). buff: the buff (catalog kind=buff). loot: a reviewed loot table, table or table:column (catalog kind=loot). As the game names it. Not for credits."
                   },
                   "count": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 2000000000,
-                    "description": "The amount of credits or experience, or how many of the item."
+                    "description": "The amount of credits or experience, how many of the item, or for loot the rolls (1 to 50, default 1)."
+                  },
+                  "level": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 90,
+                    "description": "loot: the level its table is rolled at. Left out: each character's level when it is paid. Not for the other kinds."
                   }
                 }
               }

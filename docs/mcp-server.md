@@ -173,8 +173,9 @@ a number above 0 in the JSON file.
 | `budgetArc` | `500000` | The most one arc gives from start to end: its phases' payouts and the rewards of quests written for it | Five characters' full days. An arc whose phases pay one character more than this cannot be approved or started |
 
 **Credits' worth** is what the budgets count: credits as they are, 10 experience as 1, an object
-as 1,000, a skill as 5,000, a buff as 100. The service cannot see what an item sells for, so every
-object counts the same.
+as 1,000, a skill as 5,000, a buff as 100, a roll of a loot reward as the most one roll of its
+table can make (the `worth` that `catalog kind=loot` shows). The service cannot see what an item
+sells for, so every object counts the same.
 
 **The reward table** is not a setting. It is the game's own data, in `packages/core/budget.ts`:
 

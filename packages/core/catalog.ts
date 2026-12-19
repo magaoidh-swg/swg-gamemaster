@@ -20,6 +20,8 @@ export interface CatalogRow {
   id: string;
   label: string;
   detail?: string;
+  /** What one pick is counted at against the budgets, in credits' worth, when the kind has a bound: a loot table's most per roll (#392). */
+  worth?: number;
 }
 
 /**

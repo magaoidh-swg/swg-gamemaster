@@ -78,6 +78,10 @@ describe("what a phase pays", () => {
   it("another kind starts with no name, credits have none, and a buff has no amount", () => {
     expect(rewardChanged(rewards, 1, { kind: "xp" })).toEqual([rewards[0], { kind: "xp", count: 2 }]);
     expect(rewardChanged(rewards, 1, { kind: "buff" })).toEqual([rewards[0], { kind: "buff" }]);
+    // only loot has a level (#392): it goes with the kind
+    const roll = rewardChanged([{ kind: "loot", name: "creature/krayt_dragon_high", count: 2 }], 0, { level: 40 });
+    expect(roll).toEqual([{ kind: "loot", name: "creature/krayt_dragon_high", count: 2, level: 40 }]);
+    expect(rewardChanged(roll, 0, { kind: "static_item" })).toEqual([{ kind: "static_item", count: 2 }]);
     expect(rewardChanged(rewards, 1, { kind: "credits" })).toEqual([rewards[0], { kind: "credits", count: 2 }]);
     expect(rewardChanged(rewards, 1, { name: "item_other" })).toEqual([rewards[0], { kind: "static_item", name: "item_other", count: 2 }]);
     expect(rewardChanged(rewards, 0, { count: undefined })).toEqual([{ kind: "credits" }, rewards[1]]);

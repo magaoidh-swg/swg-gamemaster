@@ -7,15 +7,16 @@
  *   waiting, open, closed --offer--> open        (the window opened again)
  *   open --unoffer--> waiting                     (the window could not be opened)
  *   waiting, open, closed --claim--> paying       (a pick: one claim only; every later one is refused)
- *   paying --release--> waiting                   (the grant failed: nothing was paid, the promise still holds)
- *   paying --pay--> answered                      (the grant was sent: never paid again)
+ *   paying --mark--> paying                       (its try marked sent, just before the grant goes, #392)
+ *   paying --release--> waiting                   (the game confirmed nothing was given: the promise still holds)
+ *   paying --pay--> answered                      (the game gave it: never paid again)
  *   waiting, open, closed --lapse--> lapsed       (not picked in time)
  *
  * answered and lapsed are final: no move leaves them.
  */
 
 export type ChoiceState = "waiting" | "open" | "closed" | "paying" | "answered" | "lapsed";
-export type ChoiceMove = "due" | "offer" | "unoffer" | "close" | "claim" | "release" | "pay" | "lapse";
+export type ChoiceMove = "due" | "offer" | "unoffer" | "close" | "claim" | "mark" | "release" | "pay" | "lapse";
 
 const UNSETTLED = ["waiting", "open", "closed"] as const;
 
@@ -26,6 +27,7 @@ export const CHOICE_MOVES: Readonly<Record<ChoiceMove, { from: ReadonlyArray<Cho
   unoffer: { from: ["open"], to: "waiting" },
   close: { from: UNSETTLED, to: "closed" },
   claim: { from: UNSETTLED, to: "paying" },
+  mark: { from: ["paying"], to: "paying" },
   release: { from: ["paying"], to: "waiting" },
   pay: { from: ["paying"], to: "answered" },
   lapse: { from: UNSETTLED, to: "lapsed" },

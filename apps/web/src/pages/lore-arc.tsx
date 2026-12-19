@@ -31,7 +31,7 @@ import { asShown, dataOf, detailsOf, EMPTY_PHASE, outcomeAdded, outcomeLabelled,
 import { api, type ArcOutcome, type ArcPhase, type ArcReward, type Content, type WorldSpec } from "@/lib/api";
 import { EVENT_TOKEN_OPTIONS } from "@/lib/attendance";
 import { useLoad } from "@/lib/live";
-import { budgetLine, creditsWorth, payoutLevels, rewardRules, type TableRow as LevelRow } from "@/lib/payout";
+import { budgetLine, creditsWorth, lootRowWords, payoutLevels, rewardRules, type TableRow as LevelRow } from "@/lib/payout";
 import { capsOf, capsOffLine, type Caps } from "@/lib/rules";
 import type { ResourcesView } from "@/lib/resources";
 import { isRecord } from "@/lib/schema";
@@ -401,13 +401,42 @@ export function PatternEditor({ data, onChange, title = "", summary = "" }: { da
 
 // ---------------------------------------------------------------- a phase's rewards
 
-const REWARD_WORDS: Record<ArcReward["kind"], string> = { credits: "Credits", xp: "Experience", static_item: "Item", buff: "Buff" };
+const REWARD_WORDS: Record<ArcReward["kind"], string> = { credits: "Credits", xp: "Experience", static_item: "Item", buff: "Buff", loot: "Loot rolls" };
 /** What a reward of each kind names, and the list of the game's it is picked from. */
 const REWARD_NAMES: Record<Exclude<ArcReward["kind"], "credits">, { label: string; catalog: CatalogKind }> = {
   xp: { label: "experience type", catalog: "xp" },
   static_item: { label: "item", catalog: "item" },
   buff: { label: "buff", catalog: "buff" },
+  loot: { label: "loot table", catalog: "loot" },
 };
+
+/**
+ * What one roll of each loot table these rewards name is worth at most (#392), from the catalog's row of each: the bound the
+ * service counts a loot reward at. A table not read (yet, or the game not answering) is left out.
+ */
+function useLootWorth(rewards: readonly ArcReward[]): Record<string, number> {
+  const names = [...new Set(rewards.flatMap((r) => (r.kind === "loot" && r.name ? [r.name] : [])))].sort();
+  const key = names.join(",");
+  const [worth, setWorth] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let live = true;
+    const missing = key ? key.split(",").filter((name) => worth[name] === undefined) : [];
+    for (const name of missing) {
+      api.catalogOne("loot", name).then(
+        (one) => {
+          const row = one.rows.find((r) => r.id === name);
+          if (live && row?.worth !== undefined) setWorth((was) => ({ ...was, [name]: row.worth as number }));
+        },
+        () => undefined,
+      );
+    }
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return worth;
+}
 const TOKENS: Readonly<Record<string, number>> = Object.fromEntries(EVENT_TOKEN_OPTIONS.filter((t) => t.kind === "static_item").map((t) => [t.name, t.worth]));
 
 /** What the credits and experience written pay a character of each level: the whole picture, not two lines. */
@@ -455,6 +484,7 @@ function PayoutByLevel({ rewards, table, held }: { rewards: readonly ArcReward[]
 
 function RewardsEditor({ at, phase, rewards, table, held, onChange }: { at: string; phase: number; rewards: ArcReward[]; table: readonly LevelRow[]; held: boolean; onChange: (rewards: ArcReward[]) => void }) {
   const set = (r: number, patch: Partial<ArcReward>) => onChange(rewardChanged(rewards, r, patch));
+  const worth = useLootWorth(rewards);
   return (
     <div className="flex flex-col gap-2 text-sm">
       <span className="flex items-baseline gap-2">
@@ -494,10 +524,24 @@ function RewardsEditor({ at, phase, rewards, table, held, onChange }: { at: stri
             {r.kind === "credits" ? null : (
               <Field path={`${path}.name`}>{(invalid) => <CatalogSelect kind={REWARD_NAMES[r.kind as "xp"].catalog} label={label(REWARD_NAMES[r.kind as "xp"].label)} invalid={invalid} className="w-56" value={r.name} onChange={(name) => set(n, { name })} />}</Field>
             )}
-            {r.kind === "buff" ? null : <Num path={`${path}.count`} label={label("amount")} className="w-32" min={1} max={ARC_LIMITS.rewardCount} placeholder={r.kind === "static_item" ? "1" : r.kind === "xp" ? "2000" : "500"} value={r.count} onChange={(count) => set(n, { count })} />}
+            {r.kind === "buff" ? null : r.kind === "loot" ? (
+              // the rolls and their level read as one phrase, and wrap as one
+              <span className="flex items-start gap-2">
+                <Num path={`${path}.count`} label={label("rolls")} className="w-20" min={1} max={ARC_LIMITS.lootRolls} placeholder="1" value={r.count} onChange={(count) => set(n, { count })} />
+                <Words>{r.count === 1 ? "roll at level" : "rolls at level"}</Words>
+                <Num path={`${path}.level`} label={label("level")} className="w-28" min={1} max={ARC_LIMITS.lootLevel} placeholder="their level" value={r.level} onChange={(level) => set(n, { level })} />
+              </span>
+            ) : (
+              <Num path={`${path}.count`} label={label("amount")} className="w-32" min={1} max={ARC_LIMITS.rewardCount} placeholder={r.kind === "static_item" ? "1" : r.kind === "xp" ? "2000" : "500"} value={r.count} onChange={(count) => set(n, { count })} />
+            )}
             <Button type="button" variant="ghost" size="sm" onClick={() => onChange(rewards.filter((_, x) => x !== n))}>
               Remove
             </Button>
+            {r.kind === "loot" ? (
+              <p className="basis-full text-xs text-muted-foreground">
+                {lootRowWords(r.name ? worth[r.name] : undefined, r.count)}
+              </p>
+            ) : null}
           </Row>
         );
       })}
@@ -513,8 +557,11 @@ function RewardsEditor({ at, phase, rewards, table, held, onChange }: { at: stri
 
 /** Whether to write rewards at all, and what the arc's budget does: said once, for all the phases. */
 function RewardRules({ phases, budget, caps }: { phases: readonly ArcPhase[]; budget: number | undefined; caps: Caps }) {
+  const loot = useLootWorth(phases.flatMap((p) => p.rewards ?? []));
+  // unknown until every loot table's worth is read (#392): one phase that cannot be priced makes the total unknown
+  const each = phases.map((p) => creditsWorth(p.rewards ?? [], TOKENS, loot));
   const line = budgetLine(
-    phases.reduce((sum, p) => sum + creditsWorth(p.rewards ?? [], TOKENS), 0),
+    each.some((v) => v === undefined) ? undefined : each.reduce<number>((sum, v) => sum + (v ?? 0), 0),
     budget,
     caps.held,
   );

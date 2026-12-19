@@ -81,7 +81,7 @@ export function planPayersAt(plan: Plan): Array<{ rewards: readonly PlanReward[]
 }
 
 /** The kinds of name of the game a plan holds (packages/core/names.ts, NameRef). */
-export type PlanNameKind = "creature" | "item" | "buff" | "xp" | "badge" | "relic" | "template" | "quest" | "planet";
+export type PlanNameKind = "creature" | "item" | "buff" | "xp" | "badge" | "relic" | "template" | "quest" | "planet" | "loot";
 
 /**
  * The parts of a plan that hold a name of the game: a hunt's creature, a scene's cast group (by its creature, or by
@@ -98,7 +98,7 @@ export function planNameAt(plan: Plan, kind: PlanNameKind, name: string, mobileO
     if (kind === "quest" && step.kind === "notice" && step.notice === "task" && step.quest.replace(/^quest\//, "") === name.replace(/^quest\//, "")) out.push(at);
     if (kind === "planet" && "planet" in step && step.planet === name) out.push(at);
   }
-  const rewardKind = { item: "static_item", buff: "buff", xp: "xp", badge: "badge" } as Record<string, string>;
+  const rewardKind = { item: "static_item", buff: "buff", xp: "xp", badge: "badge", loot: "loot" } as Record<string, string>;
   if (rewardKind[kind]) {
     for (const payer of planPayersAt(plan)) {
       payer.rewards.forEach((r, ri) => (r.kind === rewardKind[kind] && r.name === name ? out.push([...payer.at, "rewards", ri]) : undefined));

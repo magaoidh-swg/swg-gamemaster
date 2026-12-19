@@ -388,6 +388,8 @@ async function main(): Promise<void> {
         changes: () => game?.gm.journalEntries() ?? [],
         verifyStory: async (plan) => (await game?.gm.checkStoryAt(plan)) ?? [],
         verifyArc: async (phases) => (await game?.gm.checkArcAt(phases)) ?? [],
+        // a loot reward's worth per roll (#392); with no game nothing is read, and it is counted unpriced
+        lootWorth: async (tables) => (game ? game.gm.lootWorth(tables) : new Map()),
         verifyTheme: async (theme) => (await game?.gm.checkTheme(theme)) ?? [],
         verifyEvent: async (data) => (await game?.gm.checkEvent(data)) ?? [],
         // the check that saves nothing (#433) says which names the game could not be asked about; with no game, all of them
@@ -568,6 +570,7 @@ async function main(): Promise<void> {
         void game?.gm.sweepAsks();
         // A reward with a choice that nobody picked in its days lapses: nothing is paid, and its promise stops counting.
         void game?.gm.sweepChoices();
+        void game?.gm.sweepEarned();
         // The login message follows the running arc's phase when the owner switched that on.
         void game?.gm.syncLogin();
       })

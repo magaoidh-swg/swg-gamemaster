@@ -211,8 +211,9 @@ function behaves(name: string, open: () => Promise<Store>) {
       expect((await s.arcLog(paid, 10)).map((l) => `${l.kind} ${l.text}`)).toContain("ledger phase 1: 2 took part; 2 payout(s) queued, paid to each when they are online");
 
       const kira = owed.find((x) => x.player === "kira")!;
-      expect(await s.claimPayout(kira.n, iso(T0 + DAY + 1000))).toBe(true);
-      expect(await s.claimPayout(kira.n, iso(T0 + DAY + 2000))).toBe(false);
+      // closed once (#392): a second close of the same payout, by a second service, is refused
+      expect(await s.closePayout(kira.n, "written as owed", iso(T0 + DAY + 1000))).toBe(true);
+      expect(await s.closePayout(kira.n, "written as owed", iso(T0 + DAY + 2000))).toBe(false);
       await s.markPayoutPaid(kira.n, "500 credits paid", iso(T0 + DAY + 3000));
       expect((await s.payouts({ arc: paid, pending: true })).map((x) => x.player)).toEqual(["tobin"]);
       expect(await s.payouts({ player: "kira", arc: paid, pending: false })).toMatchObject([{ paid: iso(T0 + DAY + 3000), result: "500 credits paid" }]);
@@ -321,3 +322,15 @@ behaves("arcs on SQLite", () => openStore({}));
 const url = process.env.TEST_DATABASE_URL;
 if (url) behaves("arcs on PostgreSQL", () => openArcTestDatabase(url));
 else describe.skip("arcs on PostgreSQL (set TEST_DATABASE_URL)", () => it("is skipped", () => undefined));
+
+describe("a phase's loot reward (#392)", () => {
+  const phase = (rewards: unknown[]) => ({ phases: [{ title: "The bones", text: "Find them.", rewards }] });
+  it("takes rolls of a table with a count and a level; refuses what the grant would", () => {
+    expect(checkPhases(phase([{ kind: "loot", name: "creature/krayt_dragon_high", count: "2", level: "40" }]))[0]?.rewards).toEqual([{ kind: "loot", name: "creature/krayt_dragon_high", count: 2, level: 40 }]);
+    expect(checkPhases(phase([{ kind: "loot", name: "creature/krayt_dragon_high" }]))[0]?.rewards).toEqual([{ kind: "loot", name: "creature/krayt_dragon_high", count: 1 }]);
+    expect(() => checkPhases(phase([{ kind: "loot", name: "krayt" }]))).toThrow("phase 1 reward 1 name: a reviewed loot table");
+    expect(() => checkPhases(phase([{ kind: "loot", name: "creature/krayt_dragon_high", count: 51 }]))).toThrow("phase 1 reward 1 count: at most 50 rolls");
+    expect(() => checkPhases(phase([{ kind: "loot", name: "creature/krayt_dragon_high", level: 0 }]))).toThrow("phase 1 reward 1 level: a whole number from 1 to 90");
+    expect(() => checkPhases(phase([{ kind: "credits", count: 5, level: 4 }]))).toThrow("phase 1 reward 1 level: only a loot reward has a level");
+  });
+});

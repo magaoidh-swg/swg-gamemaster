@@ -64,7 +64,7 @@ import { firstChoiceFree, SETUP_DONE_KEY, setupOffered, type SetupState } from "
 import { patternOf, patternPhases, patternText } from "../core/pattern.js";
 import { fixedRows, isLookupKind, LOOKUP_ID, LOOKUP_KIND, LOOKUP_KINDS, LOOKUP_LIMIT, LOOKUP_LIMIT_MAX, LOOKUP_QUERY, notAnswering, ranked, type CatalogFound, type CatalogVerdict, type LookupKind } from "../core/catalog.js";
 import { parseAllow, parseProxies, seenFrom, type AllowList } from "../core/reach.js";
-import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, LEVEL_MAX, rewardTable, type Budgets } from "../core/budget.js";
+import { arcCost, arcLootNames, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, LEVEL_MAX, rewardTable, UnpricedLoot, type Budgets, type LootWorth } from "../core/budget.js";
 
 /** A story's plan as an outline a person reads; undefined for anything that is not a complete story. A cast entry is named by its title (#524). */
 async function outlineOf(store: Store, kind: string, data: string): Promise<string | undefined> {
@@ -431,6 +431,11 @@ export interface WebOptions {
   verifyStory?: (plan: Plan) => Promise<Array<string | Located>>;
   /** What is wrong with the places of an arc's world changes, as the game is now; none when the game cannot be asked. */
   verifyArc?: (phases: ArcPhase[]) => Promise<Array<string | Located>>;
+  /**
+   * What one roll of each of these reviewed loot tables can be worth at most (#392), read from the game by the driver; it
+   * rejects with the reason when a table cannot be checked. Unset: a loot reward is counted unpriced (packages/core/budget.ts).
+   */
+  lootWorth?: (tables: readonly string[]) => Promise<LootWorth>;
   /** What is wrong with an event's fields as the game is now: a holiday it cannot start. None when the game cannot be asked. */
   verifyEvent?: (data: string) => Promise<string[]>;
   /** What is wrong with a theme's time as the game is now: a war region its table does not have (#499). None when the game cannot be asked. */
@@ -1032,8 +1037,27 @@ export function createWeb(o: WebOptions): WebHandler {
       }
       // An arc that could not pay even one character all it promises is not approved: it could never run as written.
       // Not while the ruleset's reward caps and budgets are off (#426): then no budget holds an arc.
-      if (held.kind === "arc" && body.state === "approved" && (await capsOn()) && arcCost(phasesOf(held)) > budgets().arc) {
-        return json(res, 400, { error: `This arc's phases pay ${fmt(arcCost(phasesOf(held)))} credits' worth to one character who takes part in all of them. That is more than the budget of an arc on this server (${fmt(budgets().arc)}). Lower its rewards, or raise the setting budgetArc.` });
+      // A loot reward counts at its table's worth per roll, read from the game (#392); one that cannot be read is not approved.
+      let worth: LootWorth | undefined;
+      if (held.kind === "arc" && body.state === "approved" && arcLootNames(phasesOf(held)).length && o.lootWorth) {
+        try {
+          worth = await o.lootWorth(arcLootNames(phasesOf(held)));
+        } catch (e) {
+          return json(res, 400, { error: `It was not approved: ${e instanceof Error ? e.message : String(e)}` });
+        }
+      }
+      if (held.kind === "arc" && body.state === "approved" && (await capsOn())) {
+        // a loot table whose worth was not read (no game to ask): not approved on a guess (#392)
+        let cost: number;
+        try {
+          cost = arcCost(phasesOf(held), worth);
+        } catch (e) {
+          if (!(e instanceof UnpricedLoot)) throw e;
+          return json(res, 400, { error: `It was not approved: ${e.message}. Approve it when the game answers.` });
+        }
+        if (cost > budgets().arc) {
+          return json(res, 400, { error: `This arc's phases pay ${fmt(cost)} credits' worth to one character who takes part in all of them. That is more than the budget of an arc on this server (${fmt(budgets().arc)}). Lower its rewards, or raise the setting budgetArc.` });
+        }
       }
       await store.setContentState(stateOf[1] ?? "", body.state as ContentState, "operator", new Date(now()).toISOString());
       // An arc sent back to draft or archived leaves the roadmap with the lore: it no longer starts by itself.
@@ -2248,7 +2272,16 @@ export function createWeb(o: WebOptions): WebHandler {
         budget: await (async () => {
           const budget = budgets().arc;
           const amount = await store.budgetGiftAmounts({ arc: id }, new Date(now()).toISOString());
-          return { budget, ...amount, left: left(budget, amount.spent), cost: arcCost(phases), capped: await capsOn() };
+          const worth = arcLootNames(phases).length && o.lootWorth ? await o.lootWorth(arcLootNames(phases)).catch(() => undefined) : undefined;
+          // what one character is paid is not known while a loot table's worth cannot be read (#392): no number is guessed
+          let cost: number | null;
+          try {
+            cost = arcCost(phases, worth);
+          } catch (e) {
+            if (!(e instanceof UnpricedLoot)) throw e;
+            cost = null;
+          }
+          return { budget, ...amount, left: left(budget, amount.spent), cost, capped: await capsOn() };
         })(),
         given: await giftsWithRequests(store, await store.gifts({ arc: id, states: ["promised", "given", "dropped"], limit: 500 })),
         world: await (async () => {

@@ -31,6 +31,8 @@ export const HELD: readonly Held[] = [
   { what: "Creatures that drop their own loot (loot=stock): what they pay cannot be bounded. It waits for every role, the developer's and QA's \"nothing waits\" included", kind: "held", tools: ["spawn", "scene", "world"], says: ["drop their own loot"], caps: true },
   { what: "A queued story whose approval reasons change at login", kind: "setting", tools: ["story"], says: ["a queued story needs a new decision at login"] },
   { what: "Advancing a quest this server did not write: the game may complete it and pay what cannot be read", kind: "held", tools: ["chronicle"], says: ["a quest this server did not write"], caps: true },
+  { what: "Releasing an earned reward held for a person (its loot can make more now than was reserved, and the budgets have no room): that one reward at the worth shown. It waits for every role, the developer's and QA's \"nothing waits\" included", kind: "held", tools: ["grant"], says: ["credits' worth: "], caps: true },
+  { what: "Recording what a reward's try gave when its result never came (owed, or chosen): only a person moves it. It waits for every role, the developer's and QA's \"nothing waits\" included", kind: "held", tools: ["grant"], says: ["recording that request"] },
 ];
 
 /** Examples of what runs with nobody asked. `story.test.ts` makes each call under "risky actions wait" and sees it run. */

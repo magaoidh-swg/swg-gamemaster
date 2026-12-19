@@ -912,7 +912,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     await save(run);
     const store = await d.store();
     await store.kvSet(RUN_OF(oid), run.story);
-    if (!run.rehearsal) await store.useStoryReservation(run.story, await store.giftSum({ ref: `chronicle:${oid}` }));
+    // the quest's promises took the place of the story's reservation when it was written (gm.ts chronicle, #392)
     if (run.rehearsal) {
       await markRehearsed(oid, run.story);
       // a rehearsal's quest never completes: the game's own experience the service counts for a quest written is not

@@ -836,8 +836,8 @@ sequenceDiagram
     G->>S: chronicle event: task 1 of 3
     S->>D: note in the story's log
     G->>S: chronicle event: complete
-    S->>D: mark it ended (so it is never paid twice)
-    S->>G: grant each reward (the usual grant rules)
+    S->>D: mark it ended (one handler wins), write each reward as owed
+    S->>G: grant each owed reward, each claimed on its own
     S->>G: start the quest that follows, if one was written
     S->>D: note in the story's log: what was paid, what was started
     G-->>A: one message: the quest is complete
@@ -849,9 +849,67 @@ sequenceDiagram
 | Who writes the rewards and the chain? | Whoever writes the quest: an agent with `chronicle`, or a person from the Tools page |
 | Who pays, and when? | The service, when the game's event arrives. No agent has to be connected |
 | Where is the promise kept? | In the game master's database, under the quest's object id. Not in the game |
-| What if the service is down when the quest completes? | The event waits in the game's events file. The service reads on from where it stopped, and pays then, if the player is still online |
-| What if the player has logged off by then? | The grant is refused and the story's log says so. Paying a player at their next login is not built |
-| Can it pay twice? | No. The quest is marked ended before the first grant is sent |
+| What if the service is down when the quest completes? | The event waits in the game's events file. The service reads on from where it stopped, writes each reward as owed, and pays it then, or at the player's next login |
+| What if the player has logged off by then, or the inventory is full? | The game gives nothing for that reward, and says so. The reward stays owed with its promise, the story's log says it was NOT paid and why, `history` lists it under OWED REWARDS, and it is paid at the player's next login or with `grant action=pay_owed` ([What is owed](#what-is-owed-and-paid-once-392)) |
+| Can it pay twice? | No. The quest is marked ended in one store step that only one handler wins, and each reward is claimed on its own before its grant is sent. A reward that was paid is never sent again because a sibling was not |
+
+### What is owed, and paid once (#392)
+
+Every reward a character earned and the service pays (a chronicle's or a story quest's reward, each
+reward of an arc's or an event's payout) is one row of its own in the store, `earned:<player>:<origin>`,
+written when it is earned (`drivers/swg-source/earned.ts`). Its origin says where it comes from:
+`chronicle:<quest object id>:<index>` or `payout:<payout number>:<index>`. The row holds the reward's
+try too: its request id, the service process that owns it, and the mark that it was sent. So two quests
+that each pay one roll of the same table are two rows, and a late answer to one settles that one only. A
+grant a person or an agent calls by hand keeps its own claim (`grant:unsettled:<player>:<what it gives>`),
+so an identical call made again waits for the first one's result.
+
+Two services may run on one store (a restart that overlaps, two pumps). Every move of what is owed is
+one store step: a transaction under the locks of what it touches on PostgreSQL (advisory locks), and
+`begin immediate` on SQLite, whose other statements wait for it (`Store.atomically`), or a single
+conditional update that checks the row as it was read and the try's owner (`kvSwap`).
+
+```mermaid
+stateDiagram-v2
+    [*] --> due: earned (written in the same store step as the completion or the payout)
+    due --> paying: claimed for one try, owned by this process (one store step)
+    paying --> paying: marked sent, after every check, just before the send (one store step)
+    paying --> paid: the game gave it, or part of it (the row and its promise, one step)
+    paying --> due: confirmed nothing given (refused before the send, inventory full, offline)
+    paying --> due: never marked sent, and its owner gone five minutes
+    due --> paying: the clock, for a character in the world (a stop before the payment)
+    paying --> held: its loot can make more now, and the budgets have no room
+    paying --> paid: a person records it was given (clear_unsettled outcome=given)
+    paying --> due: a person records nothing was given (outcome=not_given)
+    held --> paying: a person approves that reward at the worth shown
+    due --> lapsed: not paid in 14 days (the row and its promise, one step)
+    held --> lapsed: not paid in 14 days
+    paid --> [*]
+    lapsed --> [*]
+```
+
+| Question | Answer |
+|---|---|
+| Where is it kept? | One key-value row for each reward (`earned:<player>:<origin>`), with its try (`attempt`: request id, owner, when, and `sent`). Nothing else holds an earned reward's try |
+| When is it paid? | At once when it is earned. If the game gave nothing, at the character's next login, when an agent or a person asks (`grant action=pay_owed`, with `reward` naming one), or never after 14 days (`EARNED_DAYS`): the row lapses and its promise is let go in one store step, and the log says so. A row past its days is never claimed: it lapses instead |
+| What if the service stops after the store step and before the payment? | The quest is ended or the payout closed, and its rows are due; a reward to choose waits with its window never shown. Every minute the clock (`sweepEarned`, `payOnline` in `drivers/swg-source/gm.ts`) asks the game who of the characters with a due row or a window never shown is online (`whois`), and pays each of them as a login does: each row claimed once and sent once (`earned.pay`), and the window never shown offered, one at a time (`choices.reopen` with `clock`; a window shown once and gone waits for the next login or word). Of two services whose clocks run at once, one claims each row and one opens the window: the opening is marked only from the state it was read in. A character who is not in the world is paid at their next login |
+| How is a completion written? | In one store step (`Store.atomically`): the quest marked complete, each reward written as owed with its own promise, the game's own experience kept, the arc's ledger, the reward to choose made due (its row too), and the quest after it marked due. A failure part way writes none of it, and the completion is handled again; two reports handled at once write it once. Paying comes after the step |
+| How is a payout written? | In one store step under the arc's and the character's locks: the payout closed (only while still pending, so of two services one writes it), the arc's budget checked against what is given and promised at that moment, each reward promised and written as owed. Over the budget, it is closed "NOT paid". A closed payout is never opened again, so nothing is promised twice for what was paid |
+| What counts as "nothing given"? | Only what the game confirmed: a grant refused before it was sent, a refusal the game answered (a full inventory, a character who logged out), a roll that made nothing. That reward goes back to due, its promise still held against the budgets. A check that refuses before the send (a loot table that can roll what may not be given, a bridge that cannot roll, the game down) comes before the sent mark, so it is a confirmed nothing, never a result not known |
+| And when the result is not known? | The try was marked sent and no answer came in time, or the service stopped after the mark. The row stays paying, and is never sent again by itself nor counted paid by itself. Its answer is read from the events file by its request id, and counted only when it names this character (its first word, case aside) and says ok or refused. Given, it is paid; nothing given, it is due again; anything else, it stays. Only a person's record moves it then: `grant action=clear_unsettled request=<id> outcome=given\|not_given`, in the developer's mode or as the operator, and approved by a person under every policy |
+| What if the service stops between the claim and the send? | The try was never marked sent: nothing went. Once its owner has not marked it for five minutes (`CLAIM_STALE_MS`), the next try (a login, a call, the clock) claims it again and sends once. A try another live service owns is left alone |
+| Two services pay the same row at once? | Each claim is one store step that only one wins; the sent mark is another that checks the try is still its own. The loser sends nothing |
+| Is one reward held up by another? | No. Each row is paid on its own, one character's in order; a reward paid is never sent again because a sibling was not |
+| What is recorded? | The reward's own promise becomes the given gift, at what the game made, in the same step as the row. A reward the game gave nothing for keeps its promise, which counts against the budgets until it is paid or lapses. `history` lists every reward still owed under OWED REWARDS, and every try whose result is not known (a grant by hand's, an owed reward's, a pick's) under UNSETTLED GRANTS |
+| A loot table worth more when it is paid? | The rise above what was reserved is reserved on the reward's own promise in one store step under the budgets' locks: the character's day, the arc's budget and the day of whoever the promise was made for (an agent's, or a call's role and client). No room: the row is held for a person at that worth |
+| Who may release a held one? | A person, under every ruleset and policy (`needsAPerson`; the developer's and QA's policy `none` does not pass it), for that one reward at the worth history shows: `grant action=pay_owed player=<name> reward=<origin> worth=<worth>`. A call that names no reward pays only what does not wait, and lists what does with the call a person makes |
+| Who may ask for the rest to be paid? | `grant action=pay_owed` gives nothing new: it is story work, not a gift, so it passes the rule profiles, also under Official |
+| The quest after a completed one? | Marked due in the completion's step. The one process that moves it from due to starting writes it; started or failed is recorded after, and the clock starts one still due a minute later (`sweepEarned`). One that was starting when the service stopped is not known to be in the game, so it is recorded failed and never written again by itself. Written by the service, its promises take the place of what was reserved for it (the quest before it, or the story run's reservation) in one store step; what it can pay above that is reserved first under the budgets' locks, or it is not written and nothing is sent |
+| An upgrade from before? | No backwards compatibility: store migration 51 drops what was earned and not paid in the old shape (the claims, the owed rows, the quests' records with their choices, every promise still held) and closes every payout not paid as "NOT paid" |
+
+A reward with a choice keeps its own record ([A reward with a choice](#a-reward-with-a-choice)), with the same
+rules for the pick's try: owned, marked sent after every check, never counted paid by itself, and let go for
+another pick only when the game confirmed nothing was given or it was never sent.
 
 ### A reward with a choice
 
@@ -890,8 +948,10 @@ stateDiagram-v2
     Waiting --> Open: the window of ours that held it ends, their next login, or a word a minute after
     Open --> Paying: a pick, claimed in one store step (one claim wins)
     Closed --> Paying: a pick in a window opened before
-    Paying --> Waiting: the game refused the grant (the promise still holds)
-    Paying --> Answered: the grant was sent (paid, or its result not seen)
+    Paying --> Paying: marked sent, after every check, just before the grant goes
+    Paying --> Waiting: the game refused the grant, or it was never sent (the promise still holds)
+    Paying --> Answered: the game gave it, or a person records it was given
+    Paying --> Waiting: a person records nothing was given
     Waiting --> Lapsed: 14 days with no pick (nothing paid)
     Closed --> Lapsed: 14 days with no pick
     Open --> Lapsed: 14 days with no pick
@@ -906,12 +966,12 @@ sequenceDiagram
     participant S as Game master service
     participant D as Its database
     G->>S: chronicle event, complete
-    S->>D: mark it ended
+    S->>D: one step: ended, each reward owed, the choice waiting, its row reward-choice:(quest id)
     S->>G: grant each of its rewards
-    S->>D: its row reward-choice:(quest id), then the choice waits
     S->>G: ask kind=list, id rc-(quest id)-(opening), one line for each option
     G-->>S: answer event, rc-(quest id)-(opening), the line picked, the player
-    S->>D: claim the pick, written only if the record is as read (one claim wins)
+    S->>D: claim the pick with a try of this process, written only if the record is as read (one claim wins)
+    S->>D: mark the try sent, after every check
     S->>G: grant the option picked
     S->>D: answered, the pick recorded as given, the promise let go, its row deleted
 ```
@@ -924,8 +984,8 @@ sequenceDiagram
 | What if they never answer? | After 14 days (`REWARD_CHOICE_DAYS`) the minute's clock lets it lapse: nothing is paid, the promise is dropped, the story's log says so |
 | Can it pay twice? | No. Every move of a choice is a move of a small table (`reward-choice-state.ts`: nothing leaves answered or lapsed) written in one store step that fails when the record changed since it was read (`kvSwap`, an `update … where v = ?` on both stores). Events are read by more than one pump at once, so two answers, or an answer and a login's window, can be handled together: only one claims the pick, and every other answer, now or later, pays nothing. A window opened again while the pick is paid cannot put the choice back to open |
 | Who may answer? | Only the character the quest was for (the answer event's player, case aside). Any other answer is refused and written in the story's log |
-| What if the grant fails? | The game refused it, or it could not be sent: nothing was given. The claim is let go and the choice waits again, its promise still held; the player sees nothing at once, and the window opens again at their next login, or when they speak a minute after. The story's log says it was NOT paid and why. No answer in time: it was sent, and counts as paid (as a grant does). A grant of a quest's reward is the service's, and never waits for a person's approval |
-| What if the service stops mid-way? | A pick claimed and never finished (the service stopped during the grant) is settled as sent after 10 minutes, never sent again: the player keeps what the game gave, or asks a person. A promise left held after the pick was marked (a stop between the two steps) is let go by the minute's sweep |
+| What if the grant fails? | The pick's grant answers one of four things. Given: the choice is paid. Partly given: paid, and the log says what was made of how many. Confirmed nothing given (refused before it was sent, a full inventory, a character who logged out): the claim is let go and the choice waits again, its promise still held; the window opens again at their next login, or when they speak a minute after, and the story's log says it was NOT paid and why. Sent with no answer in time: the choice stays paying and is never offered again for another pick until the game's answer to that request is read. A grant of a quest's reward is the service's, and never waits for a person's approval |
+| What if the service stops mid-way? | A pick claimed and never marked sent sent nothing: once stale (five minutes) the clock lets the choice wait again for a pick. One marked sent is never sent again and never counted paid by itself: the clock reads the game's answer to its request (counted only when it names the character and says ok or refused); with none, it stays paying, and history lists it under UNSETTLED GRANTS until a person records what it gave (`grant action=clear_unsettled request=<id> outcome=given\|not_given`). A promise left held after the pick was paid is let go by the minute's sweep |
 | What is recorded? | The pick as a given gift (`source` quest, `ref` the quest's), journalled and undoable as any grant of its kind; the promise of the most valuable option as dropped. `history` lists a choice not made yet |
 | What survives a restart of the service? | Everything: the choice (on the record `chronicle:<id>`) and a row for each choice not settled (`reward-choice:<id>`, written and deleted on its own, so overlapping events never lose one) are in the store. An answer that arrives after the restart is paid; a window opened before it is still answered by its id |
 | What survives a restart of the game? | The window does not: it is in the game's memory only (script variables). The choice waits in the store, and the window opens again at the player's next login |
@@ -1224,7 +1284,7 @@ flowchart LR
 | Who took part? | The ledger: one line each time a count is made for a character, a quest written for the arc (`chronicle` with `arc`) is completed, a playable story the running phase names is finished (once for a character and story, #497), or an agent or a person names a character (`action=credit`). `history` reads it |
 | What does taking part pay? | What the phase says (`rewards`: items, credits, experience, a buff), written with the arc and approved with it. When the phase ends, a payout is queued for everyone in its ledger. Each character is paid inside the reward table for their level when it is paid: credits and experience above it are cut (`payoutAt`, `packages/core/budget.ts`), and the payout's record and the arc's log say what was cut. A level that cannot be read is taken as level 1. The arc form shows what the lowest and the highest level receive |
 | When is a player paid? | At once when they are online. Otherwise at their next login: the game reports the login, and the service pays what is owed. The clock pays when a phase ends by time, and looks at what is still owed every ten minutes, so a missed login event costs nobody |
-| Can a payout be paid twice? | No. A payout is one row per character, arc and phase, and it is claimed in the database before anything is granted. If the service stops between the claim and the grant, that payout shows as "being paid" and is not retried: a person settles it by hand |
+| Can a payout be paid twice? | No. A payout is one row per character, arc and phase. It is closed, its budget checked and each reward written as owed in one store step (#392), so of two services one writes it, and it is never opened again. Each reward is then paid once by the owed-rewards ledger ([What is owed, and paid once](#what-is-owed-and-paid-once-392)) |
 | Can an arc run again? | Not the same arc: a run is kept as the record of what happened. The arc's page writes it again as a new draft with the same words, which is approved and started like any other |
 
 ### Zones that come and go
@@ -1621,7 +1681,51 @@ retry checks for a late result before sending another grant.
 Rolling requires a bridge that advertises
 [`lootGrant=1`](gm-bridge-protocol.md#direct-loot-grants-392) and checks the compiled tables
 against the service's reviewed outcomes. Treasure maps still give players the game's treasure
-hunt. Chronicle, arc and story payouts can adopt direct rolls after the dev-stack proof.
+hunt.
+
+**Loot rewards.** A reward of kind `loot` names a reviewed table (`table` or `table:column`),
+a count of rolls (1 to 50, default 1) and an optional level (1 to 90; without one the table rolls
+at the character's level). It is a reward wherever rewards are declared: a chronicle's rewards and
+choices, an arc phase's payout, a story quest's or branch's rewards and its `choose` options. It
+is not `loot: "stock"`, which is what a placed NPC drops when killed.
+
+- **Checked when written.** The draft, the check and the save run the grant's own refusals, at
+  the reward's path: an unreviewed table, too many rolls for the table's answer, an outcome the
+  give check refuses, a bridge without `lootGrant=1`. Nothing is saved that the grant would refuse.
+- **One check everywhere.** A chronicle's rewards, its choices and every quest of its chain, a
+  story's quests and an arc's phases run the same check (`lootRewardProblems` in `gm.ts`) before
+  anything is written: the table's own roll limit, the give check of every outcome, the bridge, and
+  the level rule below. A field a reward does not take (`allow`, a typo) is refused in one sentence
+  with its path, and a level on a reward that is not loot is said before anything else.
+- **Counted at the table's most.** The budgets count each roll at the most one roll of its table
+  can be worth, the `worth` that `catalog kind=loot` shows. The driver reads it from the game's
+  files each time and passes it to the budget rules in `packages/core/budget.ts`, which have no
+  game in them. A worth that could not be read is never guessed: every decision that needs it
+  refuses or waits (`UnpricedLoot`). An arc does not start, and the clock's start waits with the
+  reason in its status; a chronicle or story is refused; the arc editor shows the total as not
+  known until every table's worth is read.
+- **Checked again when paid.** Immediately before a loot reward is rolled, the table's worth is
+  read again, and the roll sends the game the outcomes of that same check. Worth more than was
+  reserved: the rise is reserved in one store step when the character's day (and the arc's
+  budget) have room for it; otherwise nothing is sent, the reward is held for a person (the
+  Approvals page, `grant action=pay_owed`), and the promise stays what was reserved. Nothing is
+  ever paid above a budget without a person.
+- **The level, under held caps.** While the reward caps are held, a roll is never above the
+  character's own level, the same rule for a grant and a reward. `grant kind=loot` with a level
+  above the character's, or when the level cannot be read, is refused. A chronicle (and a story's
+  quest, written as one when the story is started for a character) refuses such a reward when it
+  is written for a character whose level is known. An arc's or event's payout, whose characters
+  are not known when it is written, rolls at the character's own level when paid, and the payout
+  record says so ("rolled at level 34, kira's own: the reward's level 50 is not
+  paid while the reward caps are held"). With the caps off, the level is as written.
+- **Paid by the grant, once.** Every place pays a loot reward through the same call as
+  `grant kind=loot`, as an owed reward of its own ([What is owed](#what-is-owed-and-paid-once-392)):
+  kept and paid at the next login when the game gave nothing, read back by its request id when
+  the result is not known, never paid twice.
+- **Rule profiles** treat it like an item: a chronicle with rewards is earned, a grant is a gift.
+- **No allow list to write.** The grant sends the game the items the checked table can make, so
+  the reward has no `allow` field. A table that could make an item the give check refuses is
+  refused outright.
 
 ### What fits a use and a place (#557)
 
@@ -1670,8 +1774,10 @@ flowchart TD
   so their scattered points cannot be checked in advance. Actor commands direct creatures already in the game.
 - Manual grants, quest rewards and arc payouts check a static item's template or bare template from the game's
   files. An unread use is refused. The developer's mode can override the object restrictions in a manual call.
-- The store claims each grant before dispatch, using its player, kind, name and amount. The request and its budget
-  reservation survive a restart. A repeated call reads a late result, settles the original gift and sends nothing.
+- The store claims each grant before dispatch: a manual grant by its player, kind, name and amount, an earned reward
+  by its origin ([What is owed](#what-is-owed-and-paid-once-392)), so two identical rewards of two quests never share
+  a claim. The claim records that it was sent just before the send. The request and its budget reservation survive a
+  restart; a claim never sent is let go by the next try. A repeated call reads a late result, settles the original gift and sends nothing.
   When the result stays unknown, the claim stays open and appears on Given and in `history`. The developer can
   use `grant action=clear_unsettled player=<name> request=<id>` to read the visible inventory, see matching items
   and clear the claim. That action releases the reservation and never sends a gift.
@@ -3556,8 +3662,9 @@ keeps a record of everything it gives and holds every gift against one table and
 | **An arc** | Everything an arc gives from start to end: its phases' payouts and the rewards of quests written for it | `budgetArc`, 500,000 |
 
 The budgets count **credits' worth**: credits as they are, ten experience as one, an object as
-1,000, a skill as 5,000, a buff as 100. The service cannot see what an item sells for, so every
-object counts the same. The rules are `packages/core/budget.ts`, with no store and no game in
+1,000, a skill as 5,000, a buff as 100, a loot roll as the most its table can make. The service
+cannot see what an item sells for, so every object counts the same; a loot table's worth is read
+from the game's own prices ([Direct loot grants](#direct-loot-grants-392)). The rules are `packages/core/budget.ts`, with no store and no game in
 them; why each number is what it is stands there and in [mcp-server.md](../mcp-server.md#budgets).
 
 ```mermaid

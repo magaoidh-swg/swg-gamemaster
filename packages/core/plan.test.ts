@@ -1,7 +1,7 @@
 // A playable story: what a plan may say, how it reads, which names it carries, and how its steps map to journal tasks.
 import { describe, expect, it } from "vitest";
 import { checkContent } from "./content.ts";
-import { branchQuest, checkPlan, choiceOf, everyQuest, pickOptions, planOutline, planRefs, PlanProblem, planRewardProblems, stepOfTask, taskOfStep, unlevelledRewardProblems } from "./plan.ts";
+import { branchQuest, checkPlan, choiceOf, everyQuest, pickOptions, planLootNames, planOutline, planRefs, PlanProblem, planRewardProblems, stepOfTask, taskOfStep, unlevelledRewardProblems } from "./plan.ts";
 
 /** A debt collected in Mos Eisley: a call, a journey, a talk that turns into an ambush, a letter, a call. */
 export const PLAN = {
@@ -113,7 +113,7 @@ describe("a field a plan does not have (#314)", () => {
       [{ quests: [{ ...quest, steps: [{ ...steps[1]!, beats: [{ ...scene.beats[0], mood: "angry" }] }] }] }, `quest 1 step 1 beat 1 has "mood"`],
       [{ quests: [{ ...quest, steps: [{ ...steps[2]!, thing: { name: "A note", text: "x", value: 5 } }] }] }, `quest 1 step 1 thing has "value"`],
       [{ quests: [{ ...quest, steps: [{ kind: "choice", title: "C", text: "x", question: "Which?", options: [{ label: "A", pays: 5 }, { label: "B" }] }] }] }, `quest 1 step 1 option 1 has "pays"`],
-      [{ quests: [{ ...quest, choose: [{ label: "A", kind: "credits", count: 5, amount: 5 }, { label: "B", kind: "credits", count: 6 }] }] }, `quest 1 choose 1 has "amount", which it does not take (it takes label, kind, name, count)`],
+      [{ quests: [{ ...quest, choose: [{ label: "A", kind: "credits", count: 5, amount: 5 }, { label: "B", kind: "credits", count: 6 }] }] }, `quest 1 choose 1 has "amount", which it does not take (it takes label, kind, name, count, level)`],
     ];
     for (const [data, says] of cases) expect(refused(data)).toContain(says);
     // nothing in it: nothing is lost by leaving it out
@@ -174,7 +174,7 @@ describe("a playable story", () => {
       "quest 1 step 4 beat 3 ambush: the id of a cast group that enters as an ambush",
       "quest 1 step 4 beat 4 emote: one of laugh, nod, shake_head, shrug, bow, wave, point (say anything else with narrate)",
       "quest 1 step 5 kind must be one of message, go, hunt, find, scene, choice, notice",
-      "quest 1 reward 1 kind must be one of static_item, credits, xp, buff",
+      "quest 1 reward 1 kind must be one of static_item, credits, xp, buff, loot",
       "quest 1 reward 2 count (the amount): a whole number from 1 to 2000000000",
     ]);
     expect(() => checkPlan({})).toThrow(/quests: a list of 1 to 5 quests/);
@@ -364,7 +364,7 @@ describe("a reward with a choice in a playable story (#402)", () => {
     expect(problems({ quests: [{ title: "Q", text: "x", steps: [go], choose: [{ ...choose[0], label: "A|B" }, { ...choose[1], label: "a medical stimpack" }, { label: "", kind: "gold" }] }] })).toEqual([
       "quest 1 choose 1 label: it cannot hold the character | (the game separates the answers with it)",
       "quest 1 choose 3 label (the line the player picks in the window): one line of 1 to 80 characters",
-      "quest 1 choose 3 kind must be one of static_item, credits, xp, buff",
+      "quest 1 choose 3 kind must be one of static_item, credits, xp, buff, loot",
     ]);
     expect(problems({ quests: [{ title: "Q", text: "x", steps: [go], choose: [choose[0], { ...choose[1], label: "A MEDICAL STIMPACK" }] }] })).toEqual(['quest 1 choose 2 label: "A MEDICAL STIMPACK" is there twice']);
     // a branch with no steps pays nothing, and so offers no choice either
@@ -379,5 +379,32 @@ describe("a reward with a choice in a playable story (#402)", () => {
     expect(planRewardProblems(pays(5, 300))).toEqual([]);
     expect(planRewardProblems(pays(5, 600))).toEqual(['quest 1 ("The Crate") with the reward "A fortune" pays 1,500 credits to a character (level 5): the game\'s own quests pay at most 1,335 there: lower the reward, or the story\'s level if it is written for higher']);
     expect(unlevelledRewardProblems(pays(undefined, 100))).toEqual([expect.stringMatching(/^quest 1 \("The Crate"\) with the reward "A fortune" pays 1,000 credits to a character \(level 1\): the game's own quests pay at most 960 there\. The story names no level/)]);
+  });
+});
+
+describe("a loot reward in a playable story (#392)", () => {
+  const go = { kind: "go", title: "To the bones", text: "Find them.", planet: "tatooine", x: 1, z: 2, place: "The bones" };
+  const problems = (data: unknown): string[] => {
+    try {
+      checkPlan(data);
+      return [];
+    } catch (e) {
+      return e instanceof PlanProblem ? e.problems : [String(e)];
+    }
+  };
+  it("takes rolls of a table, a count and a level, in rewards and in choose, and the loot tables it names", () => {
+    const plan = checkPlan({ quests: [{ title: "Q", text: "x", steps: [go], rewards: [{ kind: "loot", name: "creature/krayt_dragon_high", count: 2, level: 40 }], choose: [{ label: "A share", kind: "loot", name: "creature/ris_armor_components:woolamander" }, { label: "Credits", kind: "credits", count: 5 }] }] });
+    expect(plan.quests[0]?.rewards).toEqual([{ kind: "loot", name: "creature/krayt_dragon_high", count: 2, level: 40 }]);
+    expect(plan.quests[0]?.choose?.[0]).toEqual({ label: "A share", kind: "loot", name: "creature/ris_armor_components:woolamander", count: 1 });
+    expect(planLootNames(plan)).toEqual(["creature/krayt_dragon_high", "creature/ris_armor_components:woolamander"]);
+    expect(pickOptions(plan.quests[0]?.choose, new Map([["creature/ris_armor_components:woolamander", 8_700]]))?.[0]?.gifts).toEqual([{ kind: "loot", name: "creature/ris_armor_components:woolamander", amount: 1, value: 8_700 }]);
+    expect(planOutline(plan)).toContain("Pays: 2 rolls of the loot table creature/krayt_dragon_high at level 40");
+  });
+  it("refuses a name that is not a table, too many rolls, a level out of range, and a level on another kind", () => {
+    const q = (rewards: unknown[]) => ({ quests: [{ title: "Q", text: "x", steps: [go], rewards }] });
+    expect(problems(q([{ kind: "loot", name: "item_stimpack" }]))).toEqual([expect.stringContaining("quest 1 reward 1 name")]);
+    expect(problems(q([{ kind: "loot", name: "creature/krayt_dragon_high", count: 51 }]))).toEqual([expect.stringContaining("quest 1 reward 1 count (the rolls)")]);
+    expect(problems(q([{ kind: "loot", name: "creature/krayt_dragon_high", level: 91 }]))).toEqual([expect.stringContaining("quest 1 reward 1 level")]);
+    expect(problems(q([{ kind: "static_item", name: "item_stimpack", level: 5 }]))).toEqual(["quest 1 reward 1 level: only a loot reward has a level (the level its table is rolled at)"]);
   });
 });

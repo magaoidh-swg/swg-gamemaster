@@ -2,13 +2,15 @@
 // arc can end. No React and no imports, so the form's change functions (form-changes.ts) and their tests can read
 // them; lib/api.ts gives them on to the pages.
 
-export const REWARD_KINDS = ["credits", "static_item", "xp", "buff"] as const;
+export const REWARD_KINDS = ["credits", "static_item", "xp", "buff", "loot"] as const;
 
 /** What a phase pays everyone who took part in it. */
 export interface ArcReward {
   kind: (typeof REWARD_KINDS)[number];
   name?: string;
   count?: number;
+  /** loot (#392): the level its table is rolled at; left out, each character's level when it is paid. */
+  level?: number;
 }
 
 export const WORLD_KINDS = ["npc", "object", "gcw", "weather", "lair"] as const;

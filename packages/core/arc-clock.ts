@@ -11,7 +11,7 @@
 import { phasesOf, queuePayouts, tickArcs, type ArcMove, type ArcPhase } from "./arc.js";
 import { patternOf, patternText } from "./pattern.js";
 import type { GameFacts } from "./arc.js";
-import { arcBudgetLine, arcCost, fmt } from "./budget.js";
+import { arcBudgetLine, arcCost, fmt, UnpricedLoot, type LootWorth } from "./budget.js";
 import { dateWords, type Facts, type RunFact } from "./conditions.js";
 import { inForce, whenOf, windows } from "./when.js";
 import { arcPlanet, headlineFrom, postNews, type NewsOptions } from "./news.js";
@@ -105,7 +105,7 @@ const zoneOf = (w: NonNullable<ArcPhase["world"]>[number]): string | undefined =
  * approved, it has phases, it needs no zone a person switched off, and its phases do not pay one
  * character more than an arc's budget. Asked of the store, not of the game.
  */
-export async function startProblem(store: Store, arc: Content, budgetArc: number): Promise<string | undefined> {
+export async function startProblem(store: Store, arc: Content, budgetArc: number, worth?: LootWorth): Promise<string | undefined> {
   const run = await store.getArcRun(arc.id);
   if (run) return `arc ${arc.id} was already started (${run.state}). An arc runs once: write a new arc to run the story again.`;
   const place = await store.getArcSchedule(arc.id);
@@ -118,8 +118,16 @@ export async function startProblem(store: Store, arc: Content, budgetArc: number
   const offNow = parseOff(await store.kvGet(ZONES_OFF_KEY));
   const off = [...new Set(phases.flatMap((ph) => (ph.world ?? []).map(zoneOf)))].filter((z): z is string => !!z && offNow.includes(z));
   if (off.length) return `arc ${arc.id} cannot start: ${off.map(switchedOff).join(". ")}. Switch the zone on again (World page, Zones), or take those changes out of the arc.`;
-  if (arcCost(phases) > budgetArc) {
-    return `arc ${arc.id} cannot start: its phases pay ${fmt(arcCost(phases))} credits' worth to one character who takes part in all of them, which is more than the budget of an arc (${fmt(budgetArc)}, the setting budgetArc)`;
+  // a loot reward's worth not read (#392): nothing starts on a guess; it waits until the game says it
+  let cost: number;
+  try {
+    cost = arcCost(phases, worth);
+  } catch (e) {
+    if (e instanceof UnpricedLoot) return `arc ${arc.id} cannot start: ${e.message}`;
+    throw e;
+  }
+  if (cost > budgetArc) {
+    return `arc ${arc.id} cannot start: its phases pay ${fmt(cost)} credits' worth to one character who takes part in all of them, which is more than the budget of an arc (${fmt(budgetArc)}, the setting budgetArc)`;
   }
   return undefined;
 }
@@ -129,7 +137,7 @@ export async function startProblem(store: Store, arc: Content, budgetArc: number
  * a second start fails on its key), the log, the content active, the news. The world changes are
  * placed by whoever calls (syncWorld). Answers the budget line, when the arc pays anything.
  */
-export async function startArc(store: Store, arc: Content, o: { now: string; by: string; budgetArc: number; news?: NewsOptions; log?: string }): Promise<string | undefined> {
+export async function startArc(store: Store, arc: Content, o: { now: string; by: string; budgetArc: number; news?: NewsOptions; log?: string; worth?: LootWorth }): Promise<string | undefined> {
   const phases = phasesOf(arc);
   await store.startArcRun(arc.id, o.now);
   await store.addArcLog(arc.id, "started", o.log ?? `the arc began with phase 1 of ${phases.length} "${phases[0]?.title}"`, o.now);
@@ -140,7 +148,7 @@ export async function startArc(store: Store, arc: Content, o: { now: string; by:
     // the news is not worth an arc that cannot start: the log says it started
     console.error(`[swg-gamemaster] the news of arc ${arc.id} could not be written: ${e instanceof Error ? e.message : String(e)}`);
   }
-  const pays = arcBudgetLine(phases, o.budgetArc);
+  const pays = arcBudgetLine(phases, o.budgetArc, o.worth);
   if (pays) await store.addArcLog(arc.id, "budget", pays, o.now);
   return pays;
 }
@@ -186,6 +194,11 @@ export interface ClockDeps {
    * Official); undefined when it may. Asked after `startProblem`, before anything is started or posted.
    */
   cannotStart?: (arc: Content) => Promise<string | undefined>;
+  /**
+   * What one roll of each loot table the arc's phases pay is worth at most (#392), read from the game's tables by the
+   * driver; a sentence when a table cannot be checked now (the arc waits). Unset: loot is counted unpriced (budget.ts).
+   */
+  lootWorth?: (arc: Content) => Promise<LootWorth | string>;
 }
 
 /** The facts of this minute, as the conditions read them. */
@@ -375,7 +388,9 @@ export async function clockArcs(store: Store, nowMs: number, deps: ClockDeps): P
           await put(store, row, { status: "the game is not answering" }, now);
           continue;
         }
-        const problem = await startProblem(store, arc, deps.budgetArc);
+        const priced = await deps.lootWorth?.(arc);
+        const worth = typeof priced === "string" ? undefined : priced;
+        const problem = typeof priced === "string" ? `arc ${arc.id} cannot start: ${priced}` : await startProblem(store, arc, deps.budgetArc, worth);
         if (problem) {
           const status = problem.replace(/^arc \S+ (cannot start: )?/, "");
           if (status !== row.status) await store.addArcLog(arc.id, "schedule", `waits: ${status}`, now);
@@ -391,7 +406,7 @@ export async function clockArcs(store: Store, nowMs: number, deps: ClockDeps): P
         const phases = phasesOf(arc);
         const lateBy = late(startDue(s, f), row.armedAt);
         try {
-          await startArc(store, arc, { now, by: "clock", budgetArc: deps.budgetArc, news: deps.news, log: `the arc began by its schedule with phase 1 of ${phases.length} "${phases[0]?.title}"${lateBy}` });
+          await startArc(store, arc, { now, by: "clock", budgetArc: deps.budgetArc, news: deps.news, worth, log: `the arc began by its schedule with phase 1 of ${phases.length} "${phases[0]?.title}"${lateBy}` });
         } catch (e) {
           // another process started it first: its run is there, and this one does nothing more
           if (await store.getArcRun(arc.id)) continue;

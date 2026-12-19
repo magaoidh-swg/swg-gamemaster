@@ -59,6 +59,7 @@ const arc = (): Entry => ({
         rewards: [
           { kind: "credits", count: 500 },
           { kind: "static_item", name: "item_stimpack_a_02_01", count: 2 },
+          { kind: "loot", name: "creature/krayt_dragon_high", count: 2, level: 40 },
         ],
         world: [
           { kind: "npc", mobile: "tusken_raider", name: "a sand raider", planet: "tatooine", x: 60, z: -5100, count: 6, radius: 25, wander: true, attackable: true, level: 20, respawn: 120, mood: "angry", yaw: 90, loot: "stock", onMap: { name: "The raiders' camp", category: "cantina" } },
@@ -113,6 +114,14 @@ const theme = (): Entry => ({
 /** Where two fields answer for each other: a value at its own bound is refused for the other's sake. */
 const TOGETHER = new Set(["phases.*.atLeastDays", "phases.*.world.*.count", "schedule.players.min", "schedule.players.max"]);
 
+/** A loot reward's count is its rolls, held at its own limit (lootRolls) below the count's schema bound: tried at that limit instead. */
+const rollsOf = (entry: Entry, path: Path): boolean => {
+  if (path[path.length - 1] !== "count") return false;
+  let at: unknown = entry.data;
+  for (const key of path.slice(0, -1)) at = (at as Record<string | number, unknown>)[key];
+  return (at as { kind?: unknown }).kind === "loot";
+};
+
 /** A copy of the entry with one value of its data set (or removed, for undefined). */
 function withAt(entry: Entry, path: Path, value: unknown): Entry {
   const copy = structuredClone(entry);
@@ -131,6 +140,11 @@ function hold(schema: Json, sample: Entry, value: unknown, path: Path, tried: Se
   const where = generic(path);
   const refused = (v: unknown, what: string) => expect(taken(withAt(sample, path, v)), `${where}: ${what} must be refused`).not.toBe(true);
   const kept = (v: unknown, what: string) => {
+    if (rollsOf(sample, path) && typeof v === "number" && v > CONTENT_FORM.limits.lootRolls) {
+      expect(taken(withAt(sample, path, CONTENT_FORM.limits.lootRolls)), `${where}: ${CONTENT_FORM.limits.lootRolls} rolls must be taken`).toBe(true);
+      refused(CONTENT_FORM.limits.lootRolls + 1, `${CONTENT_FORM.limits.lootRolls + 1} rolls`);
+      return;
+    }
     if (!TOGETHER.has(where)) expect(taken(withAt(sample, path, v)), `${where}: ${what} must be taken`).toBe(true);
   };
   if (schema.type === "object") {

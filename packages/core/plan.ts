@@ -13,7 +13,7 @@
 // This file is the part that knows no game: what a plan may say, how it reads, and which names in
 // it must exist in a game. A driver checks those names and runs the plan
 // (drivers/swg-source/storyrun.ts).
-import { aboveTable, LEVEL_MAX, rewardGifts, rewardTable, type GiftOption } from "./budget.js";
+import { aboveTable, LEVEL_MAX, LOOT_REWARD_COUNT_MAX, LOOT_REWARD_NAME, lootNames, lootRewardText, rewardGifts, rewardItems, rewardTable, type GiftOption, type LootWorth } from "./budget.js";
 import { WORLD_CAST } from "./world.js";
 import { answerAt, textsOf, type Located, type PartPath } from "./located.js";
 
@@ -50,7 +50,7 @@ export const PLAN_CAST_COUNT_MAX = 12;
 export const PLAN_BEATS_MAX = 40;
 export const PLAN_WAIT_MAX = 30;
 export const PLAN_REWARDS_MAX = 5;
-export const PLAN_REWARD_KINDS = ["static_item", "credits", "xp", "buff"] as const;
+export const PLAN_REWARD_KINDS = ["static_item", "credits", "xp", "buff", "loot"] as const;
 /** A reward with a choice (#402): how many rewards the player picks one of, in the game's list window. */
 export const PLAN_PICKS_MIN = 2;
 export const PLAN_PICKS_MAX = 8;
@@ -84,8 +84,8 @@ const ITEM = /^[A-Za-z0-9_./:-]{1,200}$/;
 export const PLAN_FIELDS = {
   story: ["for", "by", "level", "quests"],
   quest: ["title", "text", "steps", "rewards", "choose"],
-  reward: ["kind", "name", "count"],
-  pick: ["label", "kind", "name", "count"],
+  reward: ["kind", "name", "count", "level"],
+  pick: ["label", "kind", "name", "count", "level"],
   message: ["kind", "title", "text", "message", "speaker"],
   go: ["kind", "title", "text", "planet", "x", "z", "place"],
   hunt: ["kind", "title", "text", "planet", "x", "z", "place", "creature", "count", "spawn", "name", "level"],
@@ -103,6 +103,8 @@ export interface PlanReward {
   kind: (typeof PLAN_REWARD_KINDS)[number];
   name?: string;
   count?: number;
+  /** loot (#392): the level its rolls are made at; left out, the character's level when it is paid. */
+  level?: number;
 }
 
 /** One reward of a reward with a choice: the line the player picks in the window, and what it pays (#402). */
@@ -322,6 +324,14 @@ export function checkPlan(data: unknown): Plan {
   const readReward = (reward: Record<string, unknown>, r: string, rewards: PlanReward[]): void => {
     if (typeof reward.kind !== "string" || !(PLAN_REWARD_KINDS as readonly string[]).includes(reward.kind)) return bad(`${r} kind must be one of ${PLAN_REWARD_KINDS.join(", ")}`);
     const kind = reward.kind as PlanReward["kind"];
+    if (kind !== "loot" && given(reward.level)) bad(`${r} level: only a loot reward has a level (the level its table is rolled at)`);
+    if (kind === "loot") {
+      // rolls of one of the game's reviewed loot tables (#392): which tables, and what a roll is worth, the driver checks
+      const name = named(reward.name, `${r} name`, LOOT_REWARD_NAME, "a reviewed loot table, table or table:column (catalog kind=loot), such as creature/krayt_dragon_high");
+      const count = given(reward.count) ? whole(reward.count, `${r} count (the rolls)`, 1, LOOT_REWARD_COUNT_MAX) : 1;
+      rewards.push({ kind, name, count, ...(given(reward.level) ? { level: whole(reward.level, `${r} level (the level its table is rolled at)`, 1, LEVEL_MAX) } : {}) });
+      return;
+    }
     if (kind === "credits") {
       rewards.push({ kind, count: whole(reward.count, `${r} count (the amount)`, 1, 2_000_000_000) });
       return;
@@ -568,14 +578,18 @@ export function checkPlan(data: unknown): Plan {
 }
 
 /** The options of a reward with a choice as the budgets read them; undefined for none. */
-export function pickOptions(choose: readonly PlanPick[] | undefined): GiftOption[] | undefined {
-  return choose?.length ? choose.map((p) => ({ label: p.label, gifts: rewardGifts([p]) })) : undefined;
+export function pickOptions(choose: readonly PlanPick[] | undefined, worth?: LootWorth): GiftOption[] | undefined {
+  return choose?.length ? choose.map((p) => ({ label: p.label, gifts: rewardGifts([p], worth) })) : undefined;
 }
+
+/** The loot tables a plan's quests and branches pay rolls of (#392), each once. */
+export const planLootNames = (plan: Plan): string[] => [...new Set(everyQuest(plan).flatMap((q) => [...lootNames(q.rewards), ...lootNames(q.choose)]))];
 
 /** Above the table: what a quest or a branch pays, each reward it lets the player choose taken with its rewards. */
 function paysAbove(what: string, pays: { rewards: PlanReward[]; choose?: PlanPick[] }, limit: ReturnType<typeof rewardTable>): string[] {
-  if (!pays.choose?.length) return aboveTable(what, "a character", rewardGifts(pays.rewards), limit);
-  return pays.choose.flatMap((p) => aboveTable(`${what} with the reward "${p.label}"`, "a character", rewardGifts([...pays.rewards, p]), limit));
+  // the table judges credits and experience only: no loot table's worth is read for it
+  if (!pays.choose?.length) return aboveTable(what, "a character", rewardItems(pays.rewards), limit);
+  return pays.choose.flatMap((p) => aboveTable(`${what} with the reward "${p.label}"`, "a character", rewardItems([...pays.rewards, p]), limit));
 }
 
 /**
@@ -666,7 +680,7 @@ export function planRefs(plan: Plan): PlanRefs {
 /** A reward with a choice, in a line a person reads. */
 export const chooseLine = (choose: readonly PlanPick[]): string => `And one reward the player picks in a list window when it is done: ${choose.map((p, i) => `${String.fromCharCode(97 + i)}) "${p.label}" (${rewardLine(p)})`).join("; ")}`;
 
-const rewardLine = (r: PlanReward) => (r.kind === "credits" ? `${r.count} credits` : r.kind === "xp" ? `${r.count} ${r.name} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
+const rewardLine = (r: PlanReward) => (r.kind === "credits" ? `${r.count} credits` : r.kind === "xp" ? `${r.count} ${r.name} xp` : r.kind === "loot" ? lootRewardText(r) : `${r.kind === "buff" ? "buff " : ""}${r.name}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
 
 /**
  * How one cast group is named where a story's steps are listed (#524).

@@ -21,7 +21,7 @@ function offered<T extends string>(choices: readonly T[], order: readonly string
   return [...choices].sort((a, b) => at(a) - at(b));
 }
 
-export const ARC_REWARD_KINDS = offered(CONTENT_FORM.choices.rewardKinds, ["credits", "xp", "static_item", "buff"]);
+export const ARC_REWARD_KINDS = offered(CONTENT_FORM.choices.rewardKinds, ["credits", "xp", "static_item", "buff", "loot"]);
 export const ARC_WORLD_KINDS = offered(CONTENT_FORM.choices.worldKinds, ["npc", "object", "lair", "weather", "gcw"]);
 export const ARC_SIDES = CONTENT_FORM.choices.sides;
 export const ARC_WEATHERS = CONTENT_FORM.choices.weathers;
@@ -34,6 +34,8 @@ const shape = (source: string): RegExp => new RegExp(source);
 export const ARC_SHAPES = {
   /** An item, an experience type or a buff, as a reward names it. */
   rewardName: shape(CONTENT_FORM.shapes.rewardName),
+  /** A reviewed loot table, as a loot reward names it (#392). */
+  lootName: shape(CONTENT_FORM.shapes.lootName),
   creature: shape(CONTENT_FORM.shapes.creature),
   cast: shape(CONTENT_FORM.shapes.cast),
   template: shape(CONTENT_FORM.shapes.template),
@@ -155,6 +157,15 @@ function rewardProblems(value: unknown, path: string, where: string, add: Add): 
     const what = `${where}, reward ${i + 1}`;
     const r = rec(raw);
     if (!r || !(ARC_REWARD_KINDS as readonly unknown[]).includes(r.kind)) return add(`${at}.kind`, what, "choose what is paid");
+    if (r.kind !== "loot" && given(r.level)) add(`${at}.level`, what, "only a loot roll has a level");
+    if (r.kind === "loot") {
+      // rolls of a reviewed loot table (#392): which table, how many rolls, and the level they are rolled at
+      if (!given(r.name)) add(`${at}.name`, what, "name the loot table");
+      else if (typeof r.name !== "string" || !ARC_SHAPES.lootName.test(r.name.trim())) add(`${at}.name`, what, "the loot table is one of the reviewed tables (pick it from the list)");
+      if (given(r.count) && !whole(r.count, 1, ARC_LIMITS.lootRolls)) add(`${at}.count`, what, `the rolls: a whole number from 1 to ${ARC_LIMITS.lootRolls}`);
+      if (given(r.level) && !whole(r.level, 1, ARC_LIMITS.lootLevel)) add(`${at}.level`, what, `the level: a whole number from 1 to ${ARC_LIMITS.lootLevel}`);
+      return;
+    }
     const amount = r.kind === "static_item" ? "how many" : "the amount";
     if (r.count !== undefined && r.count !== null && !whole(r.count, 1, ARC_LIMITS.rewardCount)) add(`${at}.count`, what, `${amount}: a whole number of 1 or more`);
     if (r.kind === "credits") {

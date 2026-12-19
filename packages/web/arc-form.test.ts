@@ -2,10 +2,10 @@
 // form says no exactly where the service's own check of an arc's shape would, and its limits are the service's.
 import { describe, expect, it } from "vitest";
 import { ARC_LIMITS, ARC_REWARD_KINDS, ARC_SHAPES, ARC_SIDES, ARC_SLOTS, ARC_WEATHERS, ARC_WORLD_KINDS, arcProblems, fillSlots, fitsPattern, hasPattern, insertAt, missingList, previewSample, problemAt, regionLabel, regionsOf, regionPlanet, regionWords, type ArcInput, type LiveType } from "../../apps/web/src/lib/arc-form.ts";
-import { arcBudgetHint, budgetLine, creditsWorth, payoutLevels, rewardRules, type TableRow } from "../../apps/web/src/lib/payout.ts";
+import { arcBudgetHint, budgetLine, creditsWorth, lootRowWords, payoutLevels, rewardRules, type TableRow } from "../../apps/web/src/lib/payout.ts";
 import { EVENT_TOKEN_OPTIONS } from "../../apps/web/src/lib/attendance.ts";
 import { ARC_AUDIENCE_MAX, ARC_COUNT_MAX, ARC_COUNTS_MAX, ARC_OUTCOME_ID, ARC_OUTCOME_LABEL_MAX, ARC_OUTCOMES_MAX, ARC_OUTCOMES_MIN, ARC_PHASE_DAYS_MAX, ARC_PHASE_STORIES_MAX, ARC_PHASE_TEXT_MAX, ARC_PHASE_TITLE_MAX, ARC_PHASES_MAX, ARC_REWARD_KINDS as CORE_REWARD_KINDS, ARC_REWARDS_MAX } from "../core/arc.ts";
-import { arcCost, LEVEL_MAX, payoutAt, rewardTable } from "../core/budget.ts";
+import { arcCost, LEVEL_MAX, LOOT_REWARD_COUNT_MAX, payoutAt, rewardTable } from "../core/budget.ts";
 import { RESOURCE_DAYS_MAX, WAR_SHARE_MIN } from "../core/conditions.ts";
 import { checkContent, CONTENT_DATA_MAX, ContentProblem } from "../core/content.ts";
 import { fillPattern, fits, PATTERN_CLASSES_MAX, PATTERN_MIN_DAYS_DEFAULT, PATTERN_SLOTS } from "../core/pattern.ts";
@@ -97,6 +97,8 @@ describe("the arc form's limits", () => {
       rewards: ARC_REWARDS_MAX,
       phaseStories: ARC_PHASE_STORIES_MAX,
       rewardCount: 2_000_000_000,
+      lootRolls: LOOT_REWARD_COUNT_MAX,
+      lootLevel: LEVEL_MAX,
       untilDays: RESOURCE_DAYS_MAX,
       outcomesMin: ARC_OUTCOMES_MIN,
       outcomesMax: ARC_OUTCOMES_MAX,
@@ -481,7 +483,7 @@ describe("what a phase pays, across the levels", () => {
     const off = rewardRules(false, 500_000);
     expect(held.filter(([ok]) => !ok).map(([, words]) => words)).toEqual([
       "Credits and experience above the reward table for a character's level are not paid.",
-      "A payout that would take the arc over the arc's budget (500,000 credits' worth) is not paid. Credits count as they are, 10 experience as 1, an item as 1,000, a buff as 100.",
+      "A payout that would take the arc over the arc's budget (500,000 credits' worth) is not paid. Credits count as they are, 10 experience as 1, an item as 1,000, a buff as 100, a loot roll as the most its table can make.",
     ]);
     expect(rewardRules(true, undefined).at(-1)?.[1]).toMatch(/^A payout that would take the arc over the arc's budget is not paid\./);
     // off: no line refuses, and none names the table or a budget as a limit
@@ -510,5 +512,27 @@ describe("what a phase pays, across the levels", () => {
     const rewards = [{ kind: "credits", count: 500 }, { kind: "xp", name: "quest_combat", count: 2_005 }, { kind: "static_item", name: "item_stimpack_a_02_01", count: 2 }, { kind: "buff", name: "event_buff_01" }, { kind: "static_item", name: "item_event_halloween_coin", count: 3 }];
     expect(creditsWorth(rewards, tokens)).toBe(arcCost([{ rewards }]));
     expect(creditsWorth(rewards, tokens)).toBe(500 + 201 + 2000 + 100 + 300);
+    // a loot roll at its table's most, from the catalog's row (#392), as the service counts it with the same worth
+    const loot = [...rewards, { kind: "loot", name: "creature/krayt_dragon_high", count: 2 }];
+    const worth = { "creature/krayt_dragon_high": 8_700 };
+    expect(creditsWorth(loot, tokens, worth)).toBe(arcCost([{ rewards: loot }], new Map(Object.entries(worth))));
+    // not read yet: the total is not known, and no number is shown until every table's worth is read
+    expect(creditsWorth(loot, tokens)).toBeUndefined();
+    expect(budgetLine(undefined, 500_000, true)).toEqual({ text: expect.stringMatching(/is not known until every loot table's worth is read from the game\. The arc cannot be approved before then\.$/), over: false });
+    expect(arcBudgetHint(null, 500_000, true)).toMatch(/^What its phases pay one character is not known now/);
+  });
+
+  it("says under a loot reward what a roll counts as, once its table is read (#392)", () => {
+    expect(lootRowWords(8_700, 2)).toBe("Rolled by the game from its own loot table, at the character's level when no level is given. Each roll counts against the budgets as the most its table can make: 8,700 credits' worth, 17,400 for 2 rolls.");
+    expect(lootRowWords(8_700, undefined)).toMatch(/: 8,700 credits' worth\.$/);
+    expect(lootRowWords(undefined, 2)).toMatch(/read from the game once a table is picked\.$/);
+  });
+
+  it("checks a phase's loot reward as the service does (#392)", () => {
+    const one = (reward: Record<string, unknown>) => arcProblems(arc({ phases: [{ title: "The bones", text: "Find them.", rewards: [reward] }] }));
+    expect(one({ kind: "loot", name: "creature/krayt_dragon_high", count: 2, level: 40 })).toEqual([]);
+    expect(one({ kind: "loot" }).map((p) => p.path)).toEqual(["data.phases.0.rewards.0.name"]);
+    expect(one({ kind: "loot", name: "krayt", count: 51, level: 91 }).map((p) => p.path)).toEqual(["data.phases.0.rewards.0.name", "data.phases.0.rewards.0.count", "data.phases.0.rewards.0.level"]);
+    expect(one({ kind: "credits", count: 5, level: 3 }).map((p) => p.path)).toEqual(["data.phases.0.rewards.0.level"]);
   });
 });

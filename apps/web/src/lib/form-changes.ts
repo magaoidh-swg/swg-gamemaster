@@ -105,13 +105,14 @@ export const phaseRemoved = (phases: readonly ArcPhase[], i: number): ArcPhase[]
 
 // ---------------------------------------------------------------- what a phase pays
 
-/** One reward changed: a new kind starts with no name, credits have none, a buff has no amount. */
+/** One reward changed: a new kind starts with no name, credits have none, a buff has no amount, only loot has a level. */
 export function rewardChanged(rewards: readonly ArcReward[], n: number, patch: Partial<ArcReward>): ArcReward[] {
   return rewards.map((old, i) => {
     if (i !== n) return old;
     const merged: ArcReward = { ...old, ...patch };
     if (merged.kind === "credits" || (patch.kind && patch.kind !== old.kind)) delete merged.name;
     if (merged.kind === "buff" || merged.count === undefined) delete merged.count;
+    if (merged.kind !== "loot" || merged.level === undefined) delete merged.level;
     return merged;
   });
 }

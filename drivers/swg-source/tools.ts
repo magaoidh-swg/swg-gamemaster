@@ -66,7 +66,7 @@ import {
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
 import { EFFECT_RANGE } from "./bridge10.js";
 import { preparePayout } from "./payout.js";
-import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT, fmt, rewardTable } from "../../packages/core/budget.js";
+import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT, fmt, LEVEL_MAX, LOOT_REWARD_COUNT_MAX, rewardTable } from "../../packages/core/budget.js";
 import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
 import { commonFields, dataFields, placingFields } from "../../packages/core/content-form.js";
 import { LOOKUP_QUERY, rowLines, type LookupKind } from "../../packages/core/catalog.js";
@@ -182,7 +182,7 @@ function num(value: unknown, fallback: number): number {
 
 /** What every tool that gives says about the table and the budgets, with this server's numbers. */
 const BUDGET_NOTE = (settings: Pick<NgeSettings, "budgetCharacterDay" | "budgetAgentDay">): string =>
-  `Rewards are small and fit the character's level. This server holds every gift to the reward table (in credits, three destroy missions' top pay at that level; in experience, what one of the game's tier 3 quests pays: ${[10, 30, 50, 90].map((l) => `level ${l}: ${fmt(rewardTable(l).credits)} credits and ${fmt(rewardTable(l).xp)} xp`).join("; ")}) and to budgets counted in credits' worth (credits as they are, 10 xp = 1, an object = 1,000, a skill = 5,000, a buff = 100): ${fmt(settings.budgetCharacterDay)} for one character in a day, ${fmt(settings.budgetAgentDay)} for all you give in a day. Above the table or over a budget, the call waits for a person's approval and the reason says the numbers. history player=<name> shows what a character was given and what is left of their day. Never split a gift to get under a limit: the day's total is what counts.`;
+  `Rewards are small and fit the character's level. This server holds every gift to the reward table (in credits, three destroy missions' top pay at that level; in experience, what one of the game's tier 3 quests pays: ${[10, 30, 50, 90].map((l) => `level ${l}: ${fmt(rewardTable(l).credits)} credits and ${fmt(rewardTable(l).xp)} xp`).join("; ")}) and to budgets counted in credits' worth (credits as they are, 10 xp = 1, an object = 1,000, a skill = 5,000, a buff = 100, a loot roll = the most its table can make, as catalog kind=loot says): ${fmt(settings.budgetCharacterDay)} for one character in a day, ${fmt(settings.budgetAgentDay)} for all you give in a day. Above the table or over a budget, the call waits for a person's approval and the reason says the numbers. history player=<name> shows what a character was given and what is left of their day. Never split a gift to get under a limit: the day's total is what counts.`;
 
 /** The swg-main folders find and read look in by default: scripts and data, configs, server data. */
 export const DEFAULT_READ_ROOTS = ["dsrc", "exe", "serverdata"];
@@ -339,7 +339,7 @@ export const storyFormFields = () => ({
           type: "array",
           maxItems: 5,
           description: "What completing the quest pays.",
-          items: { type: "object", required: ["kind"], additionalProperties: false, properties: { kind: { type: "string", enum: ["static_item", "credits", "xp", "buff"] }, name: { type: "string", description: REWARD_NAME }, count: { type: "integer", minimum: 1 } } },
+          items: { type: "object", required: ["kind"], additionalProperties: false, properties: { kind: REWARD_KIND, name: { type: "string", description: REWARD_NAME }, count: REWARD_COUNT, level: REWARD_LEVEL } },
         },
         choose: STORY_CHOOSE("the quest"),
         steps: {
@@ -379,7 +379,7 @@ export const storyFormFields = () => ({
                       type: "array",
                       maxItems: 5,
                       description: "What finishing the branch pays. Only for a branch with steps.",
-                      items: { type: "object", required: ["kind"], additionalProperties: false, properties: { kind: { type: "string", enum: ["static_item", "credits", "xp", "buff"] }, name: { type: "string" }, count: { type: "integer", minimum: 1 } } },
+                      items: { type: "object", required: ["kind"], additionalProperties: false, properties: { kind: REWARD_KIND, name: { type: "string", description: REWARD_NAME }, count: REWARD_COUNT, level: REWARD_LEVEL } },
                     },
                     choose: STORY_CHOOSE("the branch (only one with steps)"),
                   },
@@ -564,7 +564,11 @@ const LISTED_KINDS = {
 } as const satisfies Partial<Record<LookupKind, string>>;
 
 /** A reward's name, by its kind: the description says which list each is looked up in, and the form picks from that list. */
-const REWARD_NAME = "static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). Not used for credits.";
+const REWARD_NAME = "static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). loot: a reviewed loot table, table or table:column (catalog kind=loot). Not used for credits.";
+/** What a reward may be: the grant kinds safe to promise, and rolls of a reviewed loot table (#392). */
+const REWARD_KIND = { type: "string", enum: [...CHRONICLE_REWARD_KINDS], description: "loot: rolls of one of the game's reviewed loot tables. The game decides what each roll makes; the budgets count each roll at the most its table can make (catalog kind=loot says it), and it is paid by grant kind=loot." } as const;
+const REWARD_COUNT = { type: "integer", minimum: 1, description: `How many items (default 1), the amount of credits or xp, or for loot the rolls (1 to ${LOOT_REWARD_COUNT_MAX}, default 1).` } as const;
+const REWARD_LEVEL = { type: "integer", minimum: 1, maximum: LEVEL_MAX, description: "loot: the level its table is rolled at. Left out: the character's level when it is paid. Not for the other kinds." } as const;
 /** A story's quest or branch: a reward with a choice (#402), as the chronicle tool takes it. */
 const STORY_CHOOSE = (of: string) => ({
   type: "array",
@@ -577,9 +581,10 @@ const STORY_CHOOSE = (of: string) => ({
     additionalProperties: false,
     properties: {
       label: { type: "string", description: `The line the player picks, up to ${ASK_CHOICE_MAX} characters: what it pays in words a player reads.` },
-      kind: { type: "string", enum: ["static_item", "credits", "xp", "buff"] },
+      kind: REWARD_KIND,
       name: { type: "string", description: REWARD_NAME },
-      count: { type: "integer", minimum: 1 },
+      count: REWARD_COUNT,
+      level: REWARD_LEVEL,
     },
   },
 });
@@ -763,7 +768,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "Give a character something, like the blue frog or QA tool would. Kinds:",
           "- static_item: name from master_item.tab (catalog kind=item); count = how many (default 1).",
           "- template: name = an object template path, object/tangible/…/x.iff (catalog kind=template); count = how many.",
-          "- loot: roll count times on a reviewed table (catalog kind=loot). The roll limits are 30 for woolamander, 34 for peko peko albatross, 38 for gurk king and 50 for each Krayt table. Requires a bridge that reports lootGrant=1. level is 1 to 90 and defaults to the character's level, or 1 when unknown.",
+          "- loot: roll count times on a reviewed table (catalog kind=loot). The roll limits are 30 for woolamander, 34 for peko peko albatross, 38 for gurk king and 50 for each Krayt table. Requires a bridge that reports lootGrant=1. level is 1 to 90 and defaults to the character's level, or 1 when unknown. While the reward caps are held, a level above the character's own, or any level when theirs cannot be read, is refused.",
           "- credits: count = the amount (to the bank). name not used.",
           "- skill: name = skill name (catalog kind=skill).",
           "- xp: name = the xp type (catalog kind=xp); count = the amount.",
@@ -772,6 +777,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- frog: a blue frog (character builder terminal) in the inventory. name not used.",
           "An item or template must pass catalog kind=fit use=give, including quest and arc rewards. The service reads its files on demand and refuses what is still unknown. The developer's mode can give working objects and the blue frog.",
           "An identical grant waits while its result is unknown. Read history for its request id, or repeat the call to settle a late result. The developer's mode can use action=clear_unsettled with player and request to read the inventory and clear the claim without sending a grant.",
+          "A reward a character earned (a chronicle's, an arc's or an event's, or a reward they chose) that the game could not give (a full inventory, offline) stays owed and is paid at their next login; history lists it under OWED REWARDS. action=pay_owed with player (and reward, one owed reward's id) pays it now. A try whose result is not known is read by its request id and never sent again by itself: only a person's record moves it, action=clear_unsettled with player, request and outcome (given or not_given), in the developer's mode or as the operator, approved by a person under every ruleset. One held because its loot became worth more than was reserved is released only by a person, for that reward at the worth history shows: action=pay_owed with player, reward and worth; a call without them pays the rest and leaves it waiting.",
           `Guards: at most ${GRANT_ITEM_MAX} objects per call. More than ${settings.bulkCount} objects, or more than ${settings.creditsCap} credits, waits for a person's approval: ${PARKED}. Tell the player a person is being asked. ${protectedNote}`,
           BUDGET_NOTE(settings),
           `A crate of a resource (a template under ${RESOURCE_CRATE_FOLDER}) is refused for every mode but the developer's, and no approval changes that: ${CRATE_REFUSAL}.`,
@@ -784,8 +790,11 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           required: ["player"],
           properties: {
             player: PLAYER,
-            action: { type: "string", enum: ["give", "clear_unsettled"], description: "Give (the default) or, in the developer's mode, clear an unsettled grant after reading the player's inventory." },
-            request: { type: "string", description: "clear_unsettled: the request id in history under Unsettled grants." },
+            action: { type: "string", enum: ["give", "pay_owed", "clear_unsettled"], description: "Give (the default); pay_owed: pay what the character earned and is still owed; or, in the developer's mode, clear an unsettled grant after reading the player's inventory." },
+            request: { type: "string", description: "clear_unsettled: the request id in history under UNSETTLED GRANTS." },
+            reward: { type: "string", description: "pay_owed: one owed reward's id from history (OWED REWARDS), such as chronicle:700:0. Left out: everything the character is owed that does not wait for a person." },
+            worth: { type: "integer", minimum: 0, description: "pay_owed: the credits' worth a held reward waits at, as history shows it; with reward, a person releases that reward at that worth and no more." },
+            outcome: { type: "string", enum: ["given", "not_given"], description: "clear_unsettled: what a person read an owed reward's try (or a chosen reward's) to have given, when its result never came: given (it is paid) or not_given (it is owed again)." },
             kind: { type: "string", enum: [...GRANT_KINDS], description: "give: what to give (required)." },
             name: { type: "string", description: "static_item: the item (catalog kind=item). template: an object template path (catalog kind=template). loot: a reviewed loot table (catalog kind=loot). skill: the skill (catalog kind=skill). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). badge: the badge's collection slot. Not used for credits and frog." },
             count: { type: "integer", minimum: 1, description: "How many objects or loot rolls, or the amount for credits and xp." },
@@ -1226,9 +1235,10 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- notice: {kind, title, text, notice, ...}: the story waits until the game itself reports something the player does, never on a guess: notice=task with quest and task (a step of one of the game's own ground quests completed: catalog kind=quest), notice=group with with or none (the player in a group with that character, or anyone, connected and within 100 m on the same planet after about 5 seconds), notice=collection with slot and value (a collection slot of theirs reaching the value; leave value out for complete). When the game already says it holds as the step opens (the quest step done, the slot there), the step is done at once. It needs bridge 10 (the game's interest); a character keeps at most eight such things the game watches. The game forgets them at logout and the server sets them again at each login.",
           "- choice: {kind, title, text, question, options}: a window asks the question and the player picks one of 2 to 8 options {label, steps, title, text, rewards, ends}. A choice is the LAST step of its quest. The option's steps (any kind but another choice) are the branch: they are written into the journal as a quest of their own when the player picks it, and after them the story goes on with the next quest, or ends when the option says ends=true. An option with no steps goes straight on. No model runs: the answer picks the branch.",
           `A reward with a choice: a quest (or a branch with steps) may have choose, 2 to ${ASK_CHOICES_MAX} rewards {label, kind, name, count} besides its rewards. When it is done the player picks one in a list window (the game's quest reward window cannot be used for these quests), and the server pays that one, once. Each option is held to the reward table with the quest's rewards. Write each label as a player reads it ("A field medic's kit"), never an item's code name. A choice step is for where the story goes; choose is for what it pays.`,
+          "A reward (in rewards or choose) may be loot: {kind: loot, name: a reviewed loot table (catalog kind=loot), count: the rolls, 1 to 50, level: optional, 1 to 90, the character's own when left out}. The game decides what each roll makes, so promise the kind of thing (\"a share of the krayt's hoard\"), never an item; it is paid by grant kind=loot when the quest completes, and counted against the table and the budgets at the most its table can make. A table outside the reviewed catalog, or one that may roll something that cannot be given, is REFUSED at save.",
           "Every creature, item, relic and planet in a story is checked against the game when you save it. A save that names something the game does not have is REFUSED with the list of what to fix: look each one up (catalog kind=creature, kind=item, kind=relic, kind=place), fix all of them, and save again. Keep every beat and every line the person gave you; do not add endings they did not ask for. A draft is revised by sending it again with its id, never by saving a second one.",
           "A phase of an arc can change the world while it runs: world, a list of up to eight changes (characters kept at a place, objects, a push on a region's war score). Use real places: coordinates from situation of a character who stood there, creature names from catalog. A change with onMap {name, category} is on every player's planetary map while the phase runs.",
-          "A phase of an arc can pay those who took part in it: rewards, a list of up to five {kind, name, count} (static_item, credits, xp, buff), given to everyone in the phase's ledger when it ends.",
+          "A phase of an arc can pay those who took part in it: rewards, a list of up to five {kind, name, count} (static_item, credits, xp, buff, loot), given to everyone in the phase's ledger when it ends. loot is count rolls (1 to 50) of a reviewed loot table (catalog kind=loot), at level (1 to 90) or each character's own: the game decides what each roll makes, and the budgets count each roll at the most its table can make. A table outside the reviewed catalog, or one that can roll what may not be given, is refused when the arc is saved.",
           "An arc needs data.phases: a list of phases in order, each {title, text, days?, count?, counts?}. text says what is true in that phase and what the game master should stage; days ends the phase by the clock; count with counts (\"raiders defeated by anyone\") ends it when that many are counted; with neither, it ends when someone advances it. A phase with a count may say atLeastDays: it does not end on its count before that many days.",
           "A phase may name its playable stories: stories, up to 5 ids of approved stories of the lore (lore kind=story), each played inside where the arc applies; a save that names any other is refused. While the phase runs, situation lists them, and a character who finishes one (story action=start plan=<id> starts it) is put in the phase's ledger by the service, once for each story; a character the arc is not for is not. With countBy: \"story\" (and count, counts), each character's first finished story of the phase counts one, by rule, and arc action=count is refused for that phase.",
           "An arc may name how it can end: data.outcomes, 2 to 6 {id, label} (\"held\", \"Anchorhead held\"); its last phase then says onCount and onTime, the outcome it gives on its count and when its days run out. When it runs is data.schedule, written with the arc and approved with it (starts is not before, ends is end by): startBy (not started by then, it is missed), maxDays, players {min, max, minutes}, follows [{arc, outcomes, afterDays}] (another arc ended, with one of those outcomes; expired and cancelled count only when named), notWith [arc ids], during (an event's id) with endsWithEvent, hold {playersBelow, minutes}, repeat \"yearly\". The arcs and the event it names are checked when it is saved, a chain that comes back to itself is refused, and a person still starts the arc.",
@@ -1314,7 +1324,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
                           type: "object",
                           required: ["kind"],
                           additionalProperties: false,
-                          properties: { kind: { type: "string", enum: ["static_item", "credits", "xp", "buff"] }, name: { type: "string" }, count: { type: "integer", minimum: 1 } },
+                          properties: { kind: REWARD_KIND, name: { type: "string", description: REWARD_NAME }, count: REWARD_COUNT, level: REWARD_LEVEL },
                         },
                       },
                     },
@@ -1849,7 +1859,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- advance: complete a task of one chronicle that is open now (for a task your own scene resolves): the first open one, or the one whose number you give in task. abandon: remove one.",
           `Tasks run in order, one at a time, unless a task has with_previous=true: then it is open together with the task before it, and the player does them in either order (up to ${CHRONICLE_TOGETHER_MAX} together, one travel task among them). The tasks after them open when all of them are done.`,
           `${BUDGET_NOTE(settings)} A quest's rewards are held to the same table and budgets when the quest is written (for a chain: every quest of it), and count from then on.`,
-          `A chronicle can pay and continue by itself. rewards (up to ${CHRONICLE_REWARDS_MAX}: items, credits, xp, a buff) are granted by this server the moment the game reports the quest complete, once, under grant's rules. then is the quest that follows, with the same fields: it starts when this one completes. Up to ${CHRONICLE_CHAIN_MAX} quests in a chain. No agent has to be connected for either. Promise in a quest's text only what its rewards hold. An abandoned quest pays nothing and ends the chain.`,
+          `A chronicle can pay and continue by itself. rewards (up to ${CHRONICLE_REWARDS_MAX}: items, credits, xp, a buff, or loot rolls of a reviewed table) are granted by this server the moment the game reports the quest complete, once, under grant's rules. then is the quest that follows, with the same fields: it starts when this one completes. Up to ${CHRONICLE_CHAIN_MAX} quests in a chain. No agent has to be connected for either. Promise in a quest's text only what its rewards hold. An abandoned quest pays nothing and ends the chain.`,
           `choose is a reward with a choice: 2 to ${ASK_CHOICES_MAX} rewards, each with the label the player picks it by (up to ${ASK_CHOICE_MAX} characters, words a player reads, not an item's code name). When the quest completes, after its rewards, this server opens the game's list window (the one ask kind=list opens, not the game's quest reward window, which Chronicles cannot use) and pays the one picked, once. Each option is held to the reward table with the quest's rewards, and the budgets count the most valuable one until the player picks. A window closed or lost at a logout opens again at their next login, or when they speak near one of this server's characters after closing it; nothing is ever picked for them, and a choice not made in ${REWARD_CHOICE_DAYS} days pays nothing. history shows a choice not made yet.`,
           "The game reports a quest's progress as chronicle events (events types=chronicle: activated, task, complete, abandoned); with story=<id> each is logged in the story.",
           "Each task is built on a relic (catalog kind=relic); its UIType is the kind of task:",
@@ -1882,9 +1892,10 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
                 additionalProperties: false,
                 required: ["kind"],
                 properties: {
-                  kind: { type: "string", enum: [...CHRONICLE_REWARD_KINDS] },
+                  kind: REWARD_KIND,
                   name: { type: "string", description: REWARD_NAME },
-                  count: { type: "integer", minimum: 1, description: "How many items (default 1), or the amount of credits or xp." },
+                  count: REWARD_COUNT,
+                  level: REWARD_LEVEL,
                 },
               },
             },
@@ -1899,9 +1910,10 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
                 required: ["label", "kind"],
                 properties: {
                   label: { type: "string", description: `The line the player picks in the window, up to ${ASK_CHOICE_MAX} characters, no |. Name what it pays in words a player reads, such as "A medical stimpack".` },
-                  kind: { type: "string", enum: [...CHRONICLE_REWARD_KINDS] },
+                  kind: REWARD_KIND,
                   name: { type: "string", description: REWARD_NAME },
-                  count: { type: "integer", minimum: 1, description: "How many items (default 1), or the amount of credits or xp." },
+                  count: REWARD_COUNT,
+                  level: REWARD_LEVEL,
                 },
               },
             },
