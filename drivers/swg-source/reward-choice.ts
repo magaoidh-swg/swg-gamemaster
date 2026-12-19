@@ -43,6 +43,7 @@ import type { Store } from "../../packages/core/store.js";
 import type { GiftFrom, Giver } from "../../packages/core/gifts.js";
 import { isPending, isSettled, nextState, type ChoiceMove, type ChoiceState } from "./reward-choice-state.js";
 import { CLAIM_STALE_MS, type Attempt, type Made, type Outcome, type Ticket } from "./earned.js";
+import { WindowNotOpened } from "./parse.js";
 import { WINDOW_END_WORDS, WINDOW_SECONDS_MAX, windowGone, type EpochOf, type Sessions, type WindowEnd, type WindowMark } from "./windows.js";
 
 /** One reward of a chronicle's `choose`: the line the player picks in the window, and what it pays. */
@@ -71,6 +72,8 @@ export interface RewardChoice {
   /** When the window was last opened, and how many times it was. */
   at?: string;
   shown?: number;
+  /** The clock's one retry of a confirmed failed opening, due at this time or already used. */
+  clockRetry?: number | "used";
   /** The id of the opening that is current (`rc-<oid>-<n>`): an answer or a close counts only for it. */
   opening?: string;
   /** When the game closes that window (its time), the lease token it was opened under, its process and the player's session (windows.ts). */
@@ -114,6 +117,10 @@ export const REWARD_CHOICE_DAYS = 14;
 export const REWARD_WINDOW_S = WINDOW_SECONDS_MAX;
 /** The window is not opened again sooner than this after it was opened (a story's choice keeps the same gap). */
 export const REWARD_CHOICE_GAP_MS = 60_000;
+
+function clockDue(c: RewardChoice | undefined, now: number): boolean {
+  return c?.state === "waiting" && (!c.shown || (typeof c.clockRetry === "number" && c.clockRetry <= now));
+}
 /** The origin of a choice's pick in the grant (#392): one per chronicle, so a late answer settles this pick and no other reward. */
 export const choiceOrigin = (oid: string) => `chronicle:${oid}:choice`;
 const DAY_MS = 86_400_000;
@@ -173,8 +180,8 @@ type Opened = "opened" | "busy" | "not";
 /**
  * Why a window is opened: due (the quest completed), login (the player's login was handled: the game closed every
  * window of an earlier session), spoke (they spoke near one of this server's characters after closing it), freed (a
- * window of this server that held it back ended), clock (the minute's clock found one never shown for a player in the
- * world: the service stopped between the quest's completion and its window, gm.ts `payOnline`).
+ * window of this server that held it back ended), clock (the player is in the world and the window was never attempted
+ * or is ready for its one retry after a refusal).
  */
 export type Why = "due" | "login" | "spoke" | "freed" | "clock";
 
@@ -285,16 +292,25 @@ export function createRewardChoices(d: RewardChoiceDeps) {
     const session = d.sessions?.of(record.player);
     // marked open before it is sent: its answer cannot arrive before the record says so (its end and lease follow the send)
     // only from where it was read: of two services that offer it at once, one opens it and the other sends nothing
-    const moved = await step(oid, "offer", (was) => ((was.shown ?? 0) === n - 1 && was.state === record.choice?.state ? { at, shown: n, opening, session, ends: undefined, lease: undefined, pid: undefined, closing: undefined } : undefined));
+    const moved = await step(oid, "offer", (was) => {
+      if ((was.shown ?? 0) !== n - 1 || was.state !== record.choice?.state) return undefined;
+      if (why === "clock" && !clockDue(was, Date.parse(at))) return undefined;
+      const clockRetry = was.clockRetry === "used" || (why === "clock" && typeof was.clockRetry === "number") ? "used" : undefined;
+      return { at, shown: n, opening, session, clockRetry, ends: undefined, lease: undefined, pid: undefined, closing: undefined };
+    });
     if (!moved) return "not";
     try {
       const mark = await d.ask(record.player, opening, record.spec.title.slice(0, TITLE_MAX), choiceQuestion(record.spec.title), choose.map((c) => c.label), Date.parse(at) + REWARD_WINDOW_S * 1000, signal);
       // when the game closes this window, under which lease and on which process: kept while it is still this opening
       await step(oid, "offer", (was) => (was.opening === opening && was.state === "open" ? markOf(mark) : undefined));
     } catch (e) {
-      // the game did not open it: back to waiting, unless something moved it since (a pick, another opening)
-      await step(oid, "unoffer", (was) => (was.opening === opening ? {} : undefined));
-      await d.log(record.story, `"${record.spec.title}": the window to choose its reward could not be opened (${says(e)}). It opens when ${record.player} next logs in, speaks near one of this server's characters, or another window of ours ends`);
+      // Only a confirmed refusal schedules another opening. Moving back to waiting and scheduling are one step.
+      const next = await step(oid, "unoffer", (was) => {
+        if (was.opening !== opening) return undefined;
+        return e instanceof WindowNotOpened && was.clockRetry !== "used" ? { clockRetry: Date.parse(d.iso()) + REWARD_CHOICE_GAP_MS } : {};
+      });
+      const retry = typeof next?.choice.clockRetry === "number" ? " The clock can try once after a minute." : "";
+      await d.log(record.story, `"${record.spec.title}": the window to choose its reward could not be opened (${says(e)}).${retry} ${record.player} can see it on their next login, when speaking near one of this server's characters, or when another window of ours ends.`);
       return "not";
     }
     d.journal(record.player, opening, `asked ${record.player} to choose the reward of "${record.spec.title}": ${choose.map((c) => c.label).join(" | ")}`);
@@ -362,8 +378,7 @@ export function createRewardChoices(d: RewardChoiceDeps) {
         if (c.state === "open") break;
         if (why === "spoke" && c.at && now - Date.parse(c.at) < REWARD_CHOICE_GAP_MS) continue;
         if (why === "freed" && c.state !== "waiting") continue;
-        // the clock opens only a window never shown: one shown and gone waits for their login or their word
-        if (why === "clock" && (c.state !== "waiting" || c.shown)) continue;
+        if (why === "clock" && !clockDue(c, now)) continue;
         const opened = await offer(oid, why, signal);
         // one window at a time: the rest wait for it to be answered or closed (freed), or for the next login
         if (opened === "busy") break;
@@ -755,14 +770,14 @@ export function createRewardChoices(d: RewardChoiceDeps) {
     },
 
     /**
-     * The players (in lower case) with a choice due whose window was never shown: the clock offers it to the ones in the
-     * world (gm.ts `payOnline`), as a login would. Never throws.
+     * Players with a window ready for the clock's first opening or its one retry after a refusal. Never throws.
      */
-    async unshown(): Promise<string[]> {
+    async clockPlayers(): Promise<string[]> {
       const who = new Set<string>();
+      const now = Date.parse(d.iso());
       for (const oid of await rows().catch(() => [] as string[])) {
         const record = await load(oid).catch(() => undefined);
-        if (record?.choice?.state === "waiting" && !record.choice.shown) who.add(record.player.toLowerCase());
+        if (record && clockDue(record.choice, now)) who.add(record.player.toLowerCase());
       }
       return [...who];
     },

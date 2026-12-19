@@ -12,6 +12,9 @@ export class Refusal extends Error {
   }
 }
 
+/** The game answered that it opened no window. A missing result is a plain Refusal. */
+export class WindowNotOpened extends Refusal {}
+
 /**
  * A refusal made before the request went to the game (#392): the bridge it speaks, a game that is not running, the
  * console not reached at all. Nothing was sent, for certain: a grant refused so is owed still, never "result not known".

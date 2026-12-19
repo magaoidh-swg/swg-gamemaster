@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- Owed rewards back off after a confirmed failed payment and tell the player why once per login session. The clock retries a confirmed failed reward window once after a minute (#392).
+
 - **Rewards rolled from the game's own loot tables** (#392). A reward of kind `loot` (a reviewed table, 1 to 50 rolls,
   an optional level; without one the character's) can be written wherever rewards are: a chronicle's rewards and
   choices, an arc phase's payout, a story quest's, branch's and `choose` rewards. It is paid through the same grant as

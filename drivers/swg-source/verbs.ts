@@ -41,7 +41,7 @@ import {
   forGameChat,
 } from "./bridge.js";
 import { answers, asksOk, BRIDGE_ANSWERS_SINCE, BRIDGE_REQUIRED, bridgeName, bridgeSummary, bridgeZero, hasVerb, interestCap, lacking, missingAnswer, missingVerb, parseHello, requiredSentence, reservedWarnings, speaksRequired, type BridgeInfo } from "./hello.js";
-import { Refusal } from "./parse.js";
+import { Refusal, WindowNotOpened } from "./parse.js";
 import { deskOf } from "./tickets.js";
 import { setReasonAsker, setTicketAsker } from "./ticketask.js";
 import { closeCertain, closedAsk, HANDBACK_CLEANING, SentCloses, handbackCleaningSentence, noLeaseSentence, saysNoLeaseWindow, WINDOW_END_WORDS, windowGone, windowSeconds, type EpochOf, type WindowEnd, type WindowMark } from "./windows.js";
@@ -374,7 +374,21 @@ export function createVerbs(d: VerbDeps) {
       await closeAsk(player, id, signal);
       throw new Refusal(`no window was opened: the game did not confirm it within ${Math.round(d.resultWaitMs / 1000)} s, and it was closed again`, 4);
     }
-    if (ev.ok === false) throw new Refusal(windowRefusal(player, ev.detail, held?.where), 4);
+    if (ev.ok === false) {
+      const detail = (ev.detail ?? "").trim();
+      const reason = windowRefusal(player, detail, held?.where);
+      // The game can also report an exception after it opened a window.
+      if (
+        detail.startsWith("the window could not be opened") ||
+        detail === "the window could not be given its time; closed again" ||
+        detail === "player offline: not connected and in the world when the verb ran; nothing done" ||
+        saysNoLeaseWindow(detail) ||
+        detail.endsWith(HANDBACK_CLEANING)
+      ) {
+        throw new WindowNotOpened(reason, 4);
+      }
+      throw new Refusal(reason, 4);
+    }
     return { ends, ...(held ? { lease: held.lease, ...(held.pid !== undefined ? { pid: held.pid } : {}) } : {}) };
   }
 
