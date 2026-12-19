@@ -123,12 +123,12 @@ import { DEVELOPER_NAME, ruleNamed, type CallFacts } from "../../packages/core/r
 import { arcBudgetLine, arcCost, creditValue, dayStart, fmt, left, LEVEL_MAX, mostValuable, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
 import type { GameEvent, Gift, StoryStart } from "../../packages/core/store.js";
 import { createStoryRunner, questTasks, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET, stagesFight, stepCompletes, type Placed } from "./storyrun.js";
-import { WAYPOINT_ACTIONS } from "./bridge.js";
+import { ASK_ID, WAYPOINT_ACTIONS } from "./bridge.js";
 import { answers, asksOk, BRIDGE_ANSWERS_SINCE, type BridgeInfo, bridgeName, hasVerb, interestCap, missingAnswer, missingVerb, requiredSentence, speaksRequired } from "./hello.js";
 import { closeSentence, readClose, readTimer, timerSentence, type CloseAnswer, type TimerAnswer } from "./countdown.js";
 import { createPhaseBar } from "./phasebar.js";
 import { readWarScore, warScoreText } from "./warscore.js";
-import { HANDBACK_CLEANING, saysNoLeaseWindow, Sessions, windowGone } from "./windows.js";
+import { closedAsk, HANDBACK_CLEANING, saysNoLeaseWindow, Sessions, windowGone } from "./windows.js";
 import { bridgeWarReader, createWarFacts, warUntilProblems } from "./warfacts.js";
 import { createVerbs } from "./verbs.js";
 import { LEASE_LAPSED, LEASE_OFF_KEY, leaseConfirmed, leaseOffValue, leaseRefused, type GiveBack, type LeaseView, type OffReport } from "./lease.js";
@@ -1112,6 +1112,10 @@ export function createGm(given: GmDeps) {
     if (c.arc) await store.addArcLog(c.arc, "world", `${again || "in the game"}: ${worldText(spec)}`, d.iso());
     return `${again ? "put back" : "placed"} ${c.id}: ${worldText(spec)}${placeNote ? ` (${placeNote})` : ""}`;
   }
+
+  /** Why a war-points change is not removed by hand (#596): one sentence. */
+  const warPointsStay = (id: string): string =>
+    `${id} is war points: they are not taken back, since the game counted them into the region's score; a push the other way is a new change (world action=place kind=gcw for the other side)`;
 
   /** Take one change out of the game again. Left as it is when the game cannot be reached: the next look tries again. */
   async function takeOut(store: Store, c: WorldChange, spec: WorldSpec | undefined, boot: string, signal?: AbortSignal): Promise<string> {
@@ -3070,6 +3074,20 @@ export function createGm(given: GmDeps) {
     }
   }
 
+  /**
+   * The game confirmed a close of the windows of `ask` that this service did not send (#596): the question, the story's
+   * window or the reward's window of that opening ends as closed in the game by someone unknown. Never throws.
+   */
+  async function closedInGame(ask: string): Promise<void> {
+    try {
+      if (await verbs.closedInGame(ask)) return;
+      if (await runner.closedInGame(ask)) return;
+      await choices.closedInGame(ask);
+    } catch (e) {
+      console.error(`[swg-gamemaster] a close of ${ask} in the game was not recorded: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   const api = {
     journalEntries: (): readonly JournalEntry[] => journal,
 
@@ -3126,6 +3144,12 @@ export function createGm(given: GmDeps) {
         }
         const kept = await store.getStory(story);
         return kept ? { for: kept.player, story } : undefined;
+      }
+      // a question closed early acts on the character it was asked of (#596), read from the question
+      if (tool === "ask" && p.action === "close") {
+        const ask = id(p.id, ASK_ID);
+        const q = ask ? await verbs.question(ask) : undefined;
+        return q ? { for: q.player.toLowerCase() } : undefined;
       }
       if (tool === "actor") {
         const oid = id(p.actor, OBJECT_ID);
@@ -3514,6 +3538,16 @@ export function createGm(given: GmDeps) {
       if (p.loot !== "stock") return undefined;
       const { rule, label } = await stockLootNow();
       return rule === "refused" ? stockLootPlacementWords(label) : undefined;
+    },
+
+    /**
+     * world action=remove of a war-points change (kind gcw) is refused before any approval (#596): the game counted the
+     * points into its score, and nothing takes them back. A push the other way is a new change.
+     */
+    async worldRemovePreflight(p: Record<string, unknown>): Promise<string | undefined> {
+      if (p.action !== "remove" || typeof p.change !== "string" || !WORLD_ID.test(p.change.trim())) return undefined;
+      const c = await (await stories()).getWorldChange(p.change.trim());
+      return c && c.state !== "removed" && specOf(c)?.kind === "gcw" ? warPointsStay(c.id) : undefined;
     },
 
     /** The same rule for starting or scheduling an arc with stored world changes. */
@@ -4821,6 +4855,7 @@ export function createGm(given: GmDeps) {
         if (!c || c.state === "removed") throw new Refusal(`no world change ${id} (action=list)`);
         if (c.arc) throw new Refusal(`${id} belongs to arc ${c.arc}, phase ${(c.phase ?? 0) + 1}: it leaves when that phase ends (arc action=advance, or cancel)`);
         if (c.key.startsWith("story:")) throw new Refusal(`${id} belongs to story ${c.key.split(":")[1]}: it leaves when that step is done`);
+        if (specOf(c)?.kind === "gcw") throw new Refusal(warPointsStay(id));
         needsPerson(`removing the world change ${id} takes it away from every player there`);
         const boot = await d.gameBoot?.(signal);
         if (!boot) throw new Refusal("the game is not up: it cannot be removed now", 3);
@@ -5414,6 +5449,10 @@ export function createGm(given: GmDeps) {
             const clean = parseHandbackClean(ev.detail ?? "");
             const who = clean?.how === "cleaned" ? clean.player.split(" ")[0] : undefined;
             if (who) void cleanedWindows(who, ev.ts);
+            // a confirmed close of a window this service did not send (one typed at the game's console): the window is
+            // closed, and nothing says who closed it (#596)
+            const shut = ev.ok !== false ? closedAsk(ev.detail) : undefined;
+            if (shut && !verbs.sentClose(ev.id)) void closedInGame(shut);
             continue;
           }
           if (ev.type === "login" && ev.player) {

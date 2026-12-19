@@ -7630,7 +7630,10 @@ describe("bridge 10: windows end at their time, their lease, a login or a clean 
     const clean = { ts: new Date(tick).toISOString(), type: "handback", id: "h1", player: "Kira", oid: "8100", how: "planet", ok: true, detail: "handback Kira cleaned: items=0 looked=1 checked=1 kept=none left=none observer=detached" };
     await server.gm.gameEvents([{ ...clean, raw: JSON.stringify(clean) }]);
     await until(async () => (await server.gm.ask({ action: "answer", id: cleaned, wait_seconds: 0 })).includes("a handback clean of the character closed it"));
-    expect(closes(calls, cleaned)).toEqual([`kira ${cleaned}`]);
+    // #596: the clean closed it and took the observer that would answer a close away: no close is sent, and no warning
+    // that it "could not be closed" is logged
+    expect(closes(calls, cleaned)).toEqual([]);
+    expect(warned.filter((l) => l.includes("could not be closed"))).toEqual([]);
   });
 
   it("no window opens without the lease, nor while a handback clean of the character runs: one sentence each, and nothing is sent", async () => {
@@ -7746,6 +7749,70 @@ describe("bridge 10: windows end at their time, their lease, a login or a clean 
     await server.gm.gameEvents([{ ...result, raw: JSON.stringify(result) } as never]);
     await until(async () => (await server.gm.ask({ action: "answer", id: before, wait_seconds: 0 })).includes("a handback clean of the character closed it"));
     expect(await server.gm.ask({ action: "answer", id: after, wait_seconds: 0 })).toContain("still open");
+  });
+
+  it("a close the service did not send (typed at the game's console) ends the question as closed by someone unknown, never a guess (#596)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-ends-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira"], true);
+    const open = async () => /question (qa-\S+) is open/.exec(await server.gm.ask({ player: "kira", text: "Do you take the job?" }))?.[1] ?? "";
+    const q = await open();
+    const pages = world.windows.get("kira")?.get(q) ?? [];
+    world.windows.get("kira")?.delete(q);
+    tick += 1000;
+    const result = { ts: new Date(tick).toISOString(), type: "result", id: "console-close-1", ok: true, player: "Kira", detail: `closed ask=${q} page=${pages.join(",")}` };
+    await server.gm.gameEvents([{ ...result, raw: JSON.stringify(result) } as never]);
+    await until(async () => (await server.gm.ask({ action: "answer", id: q, wait_seconds: 0 })).includes("no answer: the window ended before its time (closed in the game; the service does not know by whom)"));
+    // nothing more is sent for it, and a later clean of the character does not give it another reason
+    expect(closes(calls, q)).toEqual([]);
+    tick += 1000;
+    const clean = { ts: new Date(tick).toISOString(), type: "handback", id: "h2", player: "Kira", oid: "8100", how: "planet", ok: true, detail: "handback Kira cleaned: items=0 looked=1 checked=1 kept=none left=none observer=detached" };
+    await server.gm.gameEvents([{ ...clean, raw: JSON.stringify(clean) }]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await server.gm.ask({ action: "answer", id: q, wait_seconds: 0 })).toContain("the service does not know by whom");
+    // the result of a close this service sent itself is its own: not taken as someone else's
+    const mine = await open();
+    expect(await server.gm.ask({ action: "close", id: mine })).toContain("no answer: the window ended before its time (this service closed it)");
+    const own = calls.filter((c) => c.method === "ask" && c.params.action === "close" && c.params.ask === mine).map((c) => c.params.id);
+    expect(own).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await server.gm.ask({ action: "answer", id: mine, wait_seconds: 0 })).toContain("(this service closed it)");
+  });
+
+  it("ask action=close ends an agent's open question: closed in the game, recorded once the game confirms it (#596)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-ends-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira"], true);
+    const open = async () => /question (qa-\S+) is open/.exec(await server.gm.ask({ player: "kira", text: "Do you take the job?" }))?.[1] ?? "";
+    const q = await open();
+    expect(world.windows.get("kira")?.get(q)).toHaveLength(1);
+    const closed = await server.gm.ask({ action: "close", id: q });
+    expect(closed).toContain(`question ${q} (kira, yes or no)`);
+    expect(closed).toContain("no answer: the window ended before its time (this service closed it)");
+    expect(closes(calls, q)).toEqual([`kira ${q}`]);
+    expect(world.windows.get("kira")?.has(q)).toBe(false);
+    // closed once: nothing is sent again
+    expect(await server.gm.ask({ action: "close", id: q })).toMatch(/^nothing was sent: question /);
+    expect(closes(calls, q)).toHaveLength(1);
+    // a window that was already gone in the game ("no window ask=…"): closed, and nothing says who closed it
+    const gone = await open();
+    world.windows.get("kira")?.delete(gone);
+    expect(await server.gm.ask({ action: "close", id: gone })).toContain("(closed in the game; the service does not know by whom)");
+    // an answer the game already wrote wins
+    const answered = await open();
+    await server.gm.gameEvents([answerEvent(answered, "yes", { kind: "yesno" })]);
+    expect(await server.gm.ask({ action: "close", id: answered })).toMatch(/: answered yes$/);
+    // the game does not confirm the close: the question stays open, an answer still counts, and the clock sends it again
+    const held = await open();
+    world.holdCloses = true;
+    expect(await server.gm.ask({ action: "close", id: held })).toMatch(new RegExp(`^the close of question ${held} was sent, but the game has not confirmed it`));
+    expect(await server.gm.ask({ action: "answer", id: held, wait_seconds: 0 })).toContain("being closed (this service closed it)");
+    world.holdCloses = false;
+    expect(await server.gm.sweepAsks()).toBe(1);
+    expect(await server.gm.ask({ action: "answer", id: held, wait_seconds: 0 })).toContain("(this service closed it)");
+    // what is not a question of this tool is refused, and nothing is sent
+    const before = closes(calls).length;
+    await expect(server.gm.ask({ action: "close", id: "qa-nothere" })).rejects.toThrow("no question qa-nothere");
+    await expect(server.gm.ask({ action: "close" })).rejects.toThrow("id: the question's id");
+    expect(closes(calls)).toHaveLength(before);
   });
 
   it("a window's seconds are counted from its end right before it is sent: one whose time ran out during the checks before it is not sent", async () => {
@@ -10031,6 +10098,19 @@ describe("bridge 9: the countdown bar (#396) and the war score read (#499)", () 
       ["any", "gcw", region],
       ["any", "gcw_status", region],
     ]);
+  });
+
+  it("war points are not removed by hand: refused before any approval, in one sentence, and nothing is sent (#596)", async () => {
+    const { server, calls } = await boot(undefined, ["kira"], true, { bridge9: true });
+    const id = /world change (w-[a-z0-9]{8})/.exec(await asPerson("operator", () => server.gm.world({ action: "place", kind: "gcw", side: "rebel", points: 100, region: "gcw_region_tatooine_1" })))?.[1] ?? "";
+    const one = `${id} is war points: they are not taken back, since the game counted them into the region's score; a push the other way is a new change (world action=place kind=gcw for the other side)`;
+    expect(await server.gm.worldRemovePreflight({ action: "remove", change: id })).toBe(one);
+    await expect(asPerson("operator", () => server.gm.world({ action: "remove", change: id }))).rejects.toThrow(one);
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "gcw").map((c) => c.params.side)).toEqual(["rebel"]);
+    expect(await server.gm.world({ action: "list" })).toContain(`${id}  in the game`);
+    // any other change is not the preflight's
+    expect(await server.gm.worldRemovePreflight({ action: "remove", change: "w-00000000" })).toBeUndefined();
+    expect(await server.gm.worldRemovePreflight({ action: "list" })).toBeUndefined();
   });
 
   it("an older bridge is told so in one sentence, and nothing is sent", async () => {

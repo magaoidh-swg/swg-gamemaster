@@ -259,7 +259,7 @@ export const WAYPOINT_ACTIONS: readonly string[] = ["waypoint", "waypoint_remove
 export const WAYPOINT_COLORS = ["blue", "green", "orange", "yellow", "purple", "white"] as const;
 export const WAYPOINT_NAME_MAX = 60;
 /** A question in a window (the bridge's "ask" verb). */
-export const ASK_ACTIONS = ["open", "answer", "list"] as const;
+export const ASK_ACTIONS = ["open", "answer", "list", "close"] as const;
 export const ASK_KINDS = ["yesno", "list", "text"] as const;
 export type AskKind = (typeof ASK_KINDS)[number];
 export const ASK_TEXT_MAX = 1000;

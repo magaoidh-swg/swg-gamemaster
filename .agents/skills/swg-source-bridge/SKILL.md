@@ -52,6 +52,16 @@ What bridge 10's trials taught (2026-12-19):
 - **In the fork: only the bridge's own files**, the smallest diff, no new edit to a stock script,
   and new state in script variables or a JVM system property, not new persistent objvars. Why: a
   handback must find nothing new to clean. Work on the fork's `magaoidh`; `master` mirrors upstream.
+- **After a handback clean the character has no observer until its next login**: a player verb for
+  them (`ask action=close` too) writes no result, and no `logout` event is written either. Send
+  nothing that waits for one; the game's `CustomerService` log channel is the record of that logout.
+  Why: the third trial's closes after a clean all timed out with a false warning, and a client's
+  logout script waited 180 s for an event that never came (#596).
+- **Never guess who closed a window.** A confirmed close the service did not send is "closed in the
+  game; the service does not know by whom" (`closedAsk`, `SentCloses` in `windows.ts`). Why: a
+  console close was recorded as a later lease end and a later clean (#596).
+- **A window's lease end is not 30 s sharp**: the game's look is a `messageTo` every 30 s, and
+  up to about 40 s after the lease ended was seen. Wait 45 s before calling a window still open.
 - **A wire change needs both sides, deployed in one pass** (service and game image, nobody
   online). Why: when `hello` lacks a mark the service requires, it refuses every bridge call but
   `hello`, `ping`, `whois`, status and the lease's renewal (0.59.0).

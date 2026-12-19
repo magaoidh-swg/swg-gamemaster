@@ -1493,9 +1493,12 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
       server,
       {
         name: "world",
-        preflight: async (params) => params.action === "place" && (params.kind === "npc" || params.kind === "lair")
-          ? server.gm.placementLootPreflight(params)
-          : undefined,
+        preflight: async (params) =>
+          params.action === "place" && (params.kind === "npc" || params.kind === "lair")
+            ? server.gm.placementLootPreflight(params)
+            : params.action === "remove"
+              ? server.gm.worldRemovePreflight(params)
+              : undefined,
         // loot and xp normalised and checked once, before the ruleset and the approvals read them (#566)
         prepare: preparePayout,
         label: "Change the world for everyone",
@@ -1503,7 +1506,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "What this game master has put into the world for every player, not for one player's scene: characters who stand or walk at a place, objects, and pushes on a region's war score. The game keeps none of the characters and objects over a restart: this server remembers each change, puts it back when the game is up again, and puts a keeper's defeated characters back by itself.",
           "- list: what is in the world now, with each change's id, its arc and phase, and whether the game took it. all=true includes what was taken out again. arc=<id> lists one arc's.",
           `- place: add a change by hand. It stays until removed. It waits for a person's approval: ${PARKED}.`,
-          "- remove: take a hand-placed change out again (change=<id>). It waits for a person's approval, as place does. An arc's changes leave when their phase ends.",
+          "- remove: take a hand-placed change out again (change=<id>). It waits for a person's approval, as place does. An arc's changes leave when their phase ends. War points (gcw) are not removed: the game counted them into the region's score and they are not taken back, so remove refuses them; a push the other way is a new change for the other side.",
           "- sync: look now, instead of at the next minute: place what is wanted, put back what is missing, take out what is over.",
           "- gcw_status: who holds a war region now, read from the game's own score: region=<category> for one, or planet=<name> for every war region of it. It changes nothing. Each says the Imperial and the Rebel share and the points in all; the game may report no points yet while a change is queued or when the total is under one point. Points granted with gcw in the last minute or two may not be counted by the game yet: the answer then says them beside the score (\"50 Rebel points granted and not yet counted by the game\"); do not add them, read again in a minute or two. Needs the game's bridge 9.",
           "An arc's phase can list world changes (draft, data.phases[].world): they are placed when the phase begins and taken out when it ends, with no call to this tool.",
@@ -1779,6 +1782,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- open (the default): player, kind, text (the question), optionally title. kind=yesno shows Yes and No; kind=list shows choices, 2 to 8 lines, to pick one of; kind=text lets them type one line. You get the question's id at once; the answer comes later.",
           `- answer: id, and wait_seconds (default ${ASK_WAIT_DEFAULT_S}, at most ${ASK_WAIT_MAX_S}): how the question stands. answered yes or no, chose <n> with its line, typed "<text>", closed (the player closed the window without answering), no answer (nobody answered in the question's minutes, or the window ended sooner: the player logged out or changed planet, or the game master's lease ended, and the answer says which), or still open: call again.`,
           "- list: the questions asked lately and how each stands.",
+          "- close: id. End your open question before its answer or its time, when it no longer matters: its window is closed in the game, and \"no answer\" is recorded once the game confirms the close (if it does not confirm, the question stays open, an answer still counts, and the close is sent again every minute). An answer that came first wins. Only a question of this tool (qa-…): a ticket's question ends with its ticket.",
           `A question waits ${ASK_MINUTES_DEFAULT} minutes for its answer unless you give minutes; the game closes the window at that time. A window opens only while the game master holds its lease in the game: otherwise, or while a handback clean of the player runs, the call is refused with a sentence that says so. Do not ask again while one is open: a second window covers the first. Text goes through the game's text filter. Journalled, not undoable. Needs bridge 1 in the game: on an older one the call is refused with a sentence that says so, and you ask by tell instead.`,
         ].join("\n"),
         parameters: {
@@ -1792,7 +1796,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             title: { type: "string", description: "open: the window's title, up to 60 characters. Optional." },
             choices: { type: "array", minItems: 2, maxItems: 8, items: { type: "string" }, description: "open: for kind=list, the 2 to 8 answers to pick from, each up to 80 characters." },
             minutes: { type: "integer", minimum: 1, maximum: ASK_MINUTES_MAX, description: `open: how long the question waits before the game closes its window and no answer is recorded. Default ${ASK_MINUTES_DEFAULT}.` },
-            id: { type: "string", description: "answer: the question's id, as open gave it (qa-…)." },
+            id: { type: "string", description: "answer and close: the question's id, as open gave it (qa-…)." },
             wait_seconds: { type: "integer", minimum: 0, maximum: ASK_WAIT_MAX_S, description: `answer: how long to wait for the answer. Default ${ASK_WAIT_DEFAULT_S}; 0 returns at once.` },
           },
         },
