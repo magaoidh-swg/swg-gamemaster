@@ -2149,6 +2149,21 @@ export function createGm(given: GmDeps) {
       if (e.from.story) await logToStory(e.from.story, "chronicle", text);
       else if (e.from.source === "arc" && e.from.arc) await (await stories()).addArcLog(e.from.arc, "payout", text, d.iso());
     },
+    waiting: async (e, signal) => {
+      const store = await stories();
+      const player = e.player.toLowerCase();
+      const key = `earned-notice:${player}`;
+      const previous = await store.kvGet(key);
+      const [lastLogin] = await store.events({ type: "login", player, limit: 1 });
+      // The intake can deliver a login before its event is stored. Use its timestamp, shared by all services.
+      const heard = sessions.of(player)?.split("#")[0] ?? "";
+      const saved = lastLogin?.ts ?? "";
+      const session = (heard > saved ? heard : saved) || "0";
+      if (previous !== undefined && previous >= session) return;
+      if (await store.kvSwap(key, previous, session)) {
+        await sendTell(e.player, `Your reward is still owed. ${e.said ?? "The game gave nothing this time."}`, signal);
+      }
+    },
     park: async (e, reason, worth) => {
       await parkStoryStart?.({ tool: "grant", args: { action: "pay_owed", player: e.player, reward: e.origin, ...(worth !== undefined ? { worth } : {}) }, role: OPERATOR_ROLE, client: "service" }, `paying ${e.player} ${e.text} at ${worth !== undefined ? `${fmt(worth)} credits' worth` : "a worth not known"}: ${reason}`);
     },
@@ -2477,23 +2492,20 @@ export function createGm(given: GmDeps) {
   }
 
   /**
-   * The clock's payment of what characters in the world are owed (#392): a stop between a completion's or a payout's
-   * store step and its payment leaves rows `due` and a choice whose window was never shown, and a character who stays in
-   * the world would wait for their next login. Every minute each character with such a row who is online (whois) is paid
-   * as a login pays them (`earned.pay`, each row claimed once, never sent twice) and offered the window never shown
-   * (`choices.reopen` with `clock`: only a window never shown, one at a time). Never throws.
+   * Every minute, find characters in the world with rewards ready for the clock or a reward window to open.
+   * Each payment claim checks its retry deadline, and each window opening checks whether the clock may offer it.
    */
   async function payOnline(signal?: AbortSignal): Promise<number> {
     let n = 0;
     try {
       const owed = await earned.duePlayers();
-      const unshown = await choices.unshown();
+      const windows = await choices.clockPlayers();
       const who = new Map<string, string>();
-      for (const p of [...owed, ...unshown]) if (!who.has(p.toLowerCase())) who.set(p.toLowerCase(), p);
+      for (const p of [...owed, ...windows]) if (!who.has(p.toLowerCase())) who.set(p.toLowerCase(), p);
       for (const player of who.values()) {
         const reply = await d.bridge("whois", { player }, signal).catch(() => undefined);
         if (!(reply?.ok === true && /online=1/.test(reply.text))) continue;
-        n += (await earned.pay(player, {}, signal)).length;
+        n += (await earned.pay(player, { clock: true }, signal)).length;
         n += await choices.reopen(player, "clock", signal);
       }
     } catch (e) {
@@ -6095,8 +6107,11 @@ export function createGm(given: GmDeps) {
             // not waited for: a model takes seconds, and the events behind this one are not held up by it.
             // A placed character's is answered here, but not its offer's word (the window answers that); a story's scene is the runner's, below.
             if (voice && !word && ANSWERS_ID.test(ev.scene ?? "")) void voice.heard(ev);
-            // a reward's window they closed is opened again when they speak near one of this server's characters
-            if (ev.who) await choices.reopen(ev.who, "spoke", signal);
+            // Speaking near one of this server's characters brings up what they are still owed.
+            if (ev.who) {
+              await earned.pay(ev.who, {}, signal);
+              await choices.reopen(ev.who, "spoke", signal);
+            }
             continue;
           }
           if (ev.type === "logout" && ev.player) phaseBar.logout(ev.player);

@@ -100,6 +100,8 @@ export interface Earned {
   /** When it was earned. */
   since: string;
   tries: number;
+  /** Confirmed failures set the clock's next try and the capped delay for the following failure. */
+  retry?: { at: number; step: number };
   /** When it last moved, and what its last try came to. */
   at?: string;
   said?: string;
@@ -126,6 +128,11 @@ export const EARNED_KEEP_DAYS = 30;
 export const CLAIM_STALE_MS = 5 * 60_000;
 const DAY_MS = 86_400_000;
 const SWAP_TRIES = 8;
+const RETRY_MINUTES = [1, 5, 15, 60] as const;
+
+function clockDue(e: Earned, now: number): boolean {
+  return e.state === "due" && (e.retry?.at ?? 0) <= now;
+}
 
 /** A person's approval of one held reward: at the worth they were shown, and no other. */
 export interface Approved {
@@ -160,6 +167,8 @@ export interface EarnedDeps {
   reconcile: (e: Earned, attempt: Attempt, signal?: AbortSignal) => Promise<Outcome | undefined>;
   /** A line in the log of the story or the arc it comes from. */
   log: (e: Earned, text: string) => Promise<void>;
+  /** Tell the player why a confirmed failure left a reward waiting. */
+  waiting?: (e: Earned, signal?: AbortSignal) => Promise<void>;
   /** Keep a held reward for a person on the Approvals page, at the worth it was held at. */
   park?: (e: Earned, reason: string, worth: number | undefined) => Promise<void>;
 }
@@ -300,7 +309,8 @@ export function createEarned(d: EarnedDeps) {
         return { ...base, state: "paid", at, said, ...(out.made ? { made: out.made } : {}) };
       case "none": {
         const { attempt: _a, ...rest } = base;
-        return { ...rest, state: "due", at, said };
+        const step = Math.min((was.retry?.step ?? -1) + 1, RETRY_MINUTES.length - 1);
+        return { ...rest, state: "due", at, said, retry: { at: Date.parse(at) + RETRY_MINUTES[step]! * 60_000, step } };
       }
       case "uncertain":
         // a try that was never marked sent sent nothing, whatever it says
@@ -341,12 +351,13 @@ export function createEarned(d: EarnedDeps) {
   }
 
   /** Claim one try of a row for this process, in one store step. Undefined: nothing to send now. */
-  async function claim(key: string, approved: Approved | undefined, taken: ReadonlySet<string>): Promise<Earned | undefined> {
+  async function claim(key: string, approved: Approved | undefined, taken: ReadonlySet<string>, clock: boolean): Promise<Earned | undefined> {
     const now = d.iso();
     let id = d.newId();
     // a request id is never one this character's ledger already holds (a result is read by it)
     for (let i = 0; taken.has(id) && i < 8; i++) id = d.newId();
     return move(key, (was) => {
+      if (clock && !clockDue(was, Date.parse(now))) return undefined;
       if (was.state === "paid" || was.state === "lapsed") return undefined;
       // past its time: it lapses (the sweep, or the caller), and is not sent
       if ((was.state === "due" || was.state === "held") && overdue(was, Date.parse(now))) return undefined;
@@ -393,16 +404,18 @@ export function createEarned(d: EarnedDeps) {
     const late = await d.reconcile(e, a, signal).catch(() => undefined);
     if (!late || late.delivery.status === "uncertain") return late ? { earned: e, delivery: late.delivery } : undefined;
     const left = await settle(key, a.id, late);
+    if (left?.state === "due" && late.delivery.status === "none") await d.waiting?.(left, signal).catch(() => undefined);
     return left ? { earned: left, delivery: late.delivery } : undefined;
   }
 
   /** One try of one row, in the character's lane. Undefined: nothing to do now (settled, held, or being paid). */
-  async function tryOne(key: string, approved: Approved | undefined, signal?: AbortSignal): Promise<Paid | undefined> {
+  async function tryOne(key: string, approved: Approved | undefined, clock: boolean, signal?: AbortSignal): Promise<Paid | undefined> {
     if (active.has(key)) return undefined;
     const store = await d.store();
     const now = Date.parse(d.iso());
     let row = parse(await store.kvGet(key));
     if (!row) return undefined;
+    if (clock && !clockDue(row, now)) return undefined;
     // a try that was sent: its result is read first, and nothing is sent again unless the game said nothing was given
     if (row.state === "paying" && row.attempt?.sent) {
       const read = await readBack(key, row, signal);
@@ -417,7 +430,7 @@ export function createEarned(d: EarnedDeps) {
       return undefined;
     }
     const taken = new Set((await rows(row.player)).flatMap(({ e }) => (e.attempt ? [e.attempt.id] : [])));
-    const claimed = await claim(key, approved, taken);
+    const claimed = await claim(key, approved, taken, clock);
     if (!claimed?.attempt) return undefined;
     active.add(key);
     const ticket = ticketOf(key, claimed.attempt.id);
@@ -431,6 +444,7 @@ export function createEarned(d: EarnedDeps) {
       active.delete(key);
     }
     const left = await settle(key, claimed.attempt.id, out);
+    if (left?.state === "due" && out.delivery.status === "none") await d.waiting?.(left, signal).catch(() => undefined);
     const earned = left ?? claimed;
     if (out.delivery.status === "held") {
       const worth = out.delivery.worth;
@@ -446,16 +460,16 @@ export function createEarned(d: EarnedDeps) {
      * Pay what this character is owed now: the rows named (`origins`), or all of theirs that are due, or whose try's
      * result is not known (it is read, never sent again). One at a time. `approved`: a person's approval of one held
      * reward at a worth. `log`: each try is said in the log of the story or arc it comes from (the default when no rows
-     * are named: a login's late payment). Never throws.
+     * are named: a login's late payment). `clock` claims only rows ready for an automatic try. Never throws.
      */
-    async pay(player: string, o: { origins?: readonly string[]; approved?: Approved; log?: boolean } = {}, signal?: AbortSignal): Promise<Paid[]> {
+    async pay(player: string, o: { origins?: readonly string[]; approved?: Approved; log?: boolean; clock?: boolean } = {}, signal?: AbortSignal): Promise<Paid[]> {
       return lane(player, async () => {
         const out: Paid[] = [];
         try {
           const keys = o.origins ? o.origins.map((origin) => keyOf(player, origin)) : (await rows(player)).filter(({ e }) => e.state === "due" || e.state === "paying").map(({ k }) => k);
           for (const key of keys) {
             const approved = o.approved && keyOf(player, o.approved.origin) === key ? o.approved : undefined;
-            const one = await tryOne(key, approved, signal);
+            const one = await tryOne(key, approved, o.clock === true, signal);
             if (!one) continue;
             out.push(one);
             // a reward paid later than it was earned says so where it was earned (a caller that logs its own line says so)
@@ -539,12 +553,12 @@ export function createEarned(d: EarnedDeps) {
     },
 
     /**
-     * The characters with a reward due (owed, no try under way), by their name as it was earned: the clock pays the ones
-     * in the world (gm.ts `payOnline`), so a stop between a reward's store step and its payment never waits for a login.
+     * Characters with a reward ready for an automatic try, by their name as it was earned (gm.ts `payOnline`).
      */
     async duePlayers(): Promise<string[]> {
       const who = new Map<string, string>();
-      for (const { e } of await rows()) if (e.state === "due" && !who.has(e.player.toLowerCase())) who.set(e.player.toLowerCase(), e.player);
+      const now = Date.parse(d.iso());
+      for (const { e } of await rows()) if (clockDue(e, now) && !who.has(e.player.toLowerCase())) who.set(e.player.toLowerCase(), e.player);
       return [...who.values()];
     },
 

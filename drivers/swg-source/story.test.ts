@@ -622,6 +622,11 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
             detail = ok ? "waypoint removed" : "oid: not a waypoint in this player's datapad";
             if (ok) objects = [params.oid ?? ""];
           } else detail = [`waypoints: ${world.waypoints.size}`, ...[...world.waypoints].map(([oid, at]) => `${oid} ${at}`)].join("\n");
+          if (m[1] === "ask" && params.action !== "close" && more.askResultLost) return { code: 0, stdout: `OK ${params.id} accepted\n` };
+          if (m[1] === "ask" && params.action !== "close" && more.askException) {
+            ok = false;
+            detail = "exception: window setup was interrupted";
+          }
           file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok, player: params.player, detail, objects })}\n`)]);
           return { code: 0, stdout: `OK ${params.id} accepted\n` };
         }
@@ -903,7 +908,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   }
   // the server as it behaved before rulesets, as a running server is upgraded (#322); a test of a ruleset says its own
   const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, resultWaitMs: 2000, pollIntervalMs: 5, storyFile, ruleset: "custom", rules: CUSTOM_BASE, ...more });
-  const clock = fast ? { now: () => (tick += 100), sleep: async (ms: number) => void (tick += ms) } : { now: () => (tick += 100) };
+  const now = more.fixedClock ? () => tick : () => (tick += 100);
+  const clock = fast ? { now, sleep: async (ms: number) => void (tick += ms) } : { now };
   const docker = createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5000 });
   const server = createServer(settings, docker, clock);
   // a line the game writes into its events file by itself (a word heard, a walk away, an answer): the intake reads it
@@ -12072,6 +12078,127 @@ describe("loot rewards (#392)", () => {
     return { ...raw, raw: JSON.stringify(raw) } as never;
   };
   const FULL = "loot grant refused: the inventory has room for 0 of 1";
+
+  it("backs off failed owed grants at 1, 5, 15 and 60 minutes across services and still lapses from the original date", async () => {
+    const { server, file, store, rolls, lootGifts } = await made({ lootFailure: FULL, fixedClock: true });
+    const again = await boot(file, ["kira"], true, { ...REWARD_GAME, lootFailure: FULL, fixedClock: true });
+    const count = () => rolls().length + again.calls.filter((c) => c.method === "grant" && c.params.kind === "loot").length;
+    const key = earnedKey("kira", "chronicle:700:0");
+    const T0 = tick;
+    try {
+      await server.gm.chronicle({ ...quest, rewards: [loot(1, 30)] });
+      await server.gm.gameEvents([event("complete")]);
+      const since = JSON.parse((await store.kvGet(key)) ?? "{}").since as string;
+      let tries = 1;
+      for (const minutes of [1, 5, 15, 60, 60]) {
+        const failedAt = JSON.parse((await store.kvGet(key)) ?? "{}").at as string;
+        tick = Date.parse(failedAt) + minutes * 60_000 - 1;
+        await again.server.gm.sweepEarned();
+        expect(count()).toBe(tries);
+        tick += 1;
+        await Promise.all([server.gm.sweepEarned(), again.server.gm.sweepEarned()]);
+        expect(count()).toBe(++tries);
+      }
+      tick = Date.parse(since) + 14 * 86_400_000 + 1;
+      await again.server.gm.sweepEarned();
+      expect(count()).toBe(tries);
+      expect(JSON.parse((await store.kvGet(key)) ?? "{}")).toMatchObject({ since, state: "lapsed" });
+      expect(await lootGifts()).toEqual([`dropped 1 ${ROLL}`]);
+    } finally {
+      tick = T0;
+    }
+  }, 20000);
+
+  it("a login, a word and pay_owed bypass the clock delay and the player gets one waiting notice per session", async () => {
+    const more = { lootFailure: FULL };
+    const { server, file, store, calls, rolls, lootGifts } = await made(more);
+    const T0 = tick;
+    const loginAt = () => ({ type: "login", ts: new Date(tick).toISOString(), player: "kira", raw: "{}" });
+    try {
+      await server.gm.gameEvents([loginAt()]);
+      await server.gm.chronicle({ ...quest, rewards: [loot(1, 30)] });
+      await server.gm.gameEvents([event("complete")]);
+      tick += 1;
+      await server.gm.sweepEarned();
+      expect(rolls()).toHaveLength(1);
+      const tell = () => calls.filter((c) => c.method === "tell" && c.params.to === "kira" && c.params.text?.includes("Your reward is still owed"));
+      expect(tell().map((c) => c.params.text)).toEqual([expect.stringContaining("inventory has room for 0 of 1")]);
+      await server.gm.gameEvents([{ type: "scene", kind: "heard", who: "kira", ts: new Date(tick).toISOString(), raw: "{}" }]);
+      expect(rolls()).toHaveLength(2);
+      // A second service sees the same stored login and must share its notice limit.
+      await store.addEvents([{ ...loginAt(), ts: new Date(T0).toISOString() }]);
+      const again = await boot(file, ["kira"], true, { ...REWARD_GAME, lootFailure: FULL });
+      await asPerson("operator", () => again.server.gm.grant({ action: "pay_owed", player: "kira" }));
+      expect(again.calls.filter((c) => c.method === "grant" && c.params.kind === "loot")).toHaveLength(1);
+      expect(again.calls.filter((c) => c.method === "tell" && c.params.text?.includes("Your reward is still owed"))).toEqual([]);
+      expect(tell()).toHaveLength(1);
+      await server.gm.gameEvents([loginAt()]);
+      expect(rolls()).toHaveLength(3);
+      expect(tell()).toHaveLength(2);
+      await server.gm.sweepEarned();
+      expect(rolls()).toHaveLength(3);
+      expect(await lootGifts()).toEqual([`promised 1 ${ROLL}`]);
+    } finally {
+      tick = T0;
+    }
+  }, 20000);
+
+  it("the clock retries a refused reward window once after a minute, even with two services on the store", async () => {
+    const { server, file, store, calls } = await made({ noWindow: true, fixedClock: true });
+    const again = await boot(file, ["kira"], true, { ...REWARD_GAME, noWindow: true, fixedClock: true });
+    const opens = () => [...calls, ...again.calls].filter((c) => c.method === "ask" && c.params.action !== "close").map((c) => c.params.ask);
+    const T0 = tick;
+    try {
+      await server.gm.chronicle({ ...quest, choose: [{ label: "One hundred", kind: "credits", count: 100 }, { label: "Two hundred", kind: "credits", count: 200 }] });
+      await server.gm.gameEvents([event("complete")]);
+      expect(opens()).toEqual(["rc-700-1"]);
+      tick += 59_999;
+      await again.server.gm.sweepEarned();
+      expect(opens()).toEqual(["rc-700-1"]);
+      tick += 1;
+      // Both services reach the conditional write for the same opening before either can win it.
+      const swap = store.kvSwap.bind(store);
+      let arrived = 0;
+      let release!: () => void;
+      const ready = new Promise<void>((resolve) => (release = resolve));
+      store.kvSwap = async (key, was, next) => {
+        if (key === "chronicle:700" && next && JSON.parse(next).choice?.shown === 2 && JSON.parse(was ?? "{}").choice?.shown === 1) {
+          if (++arrived === 2) release();
+          await ready;
+        }
+        return swap(key, was, next);
+      };
+      await Promise.all([server.gm.sweepEarned(), again.server.gm.sweepEarned()]);
+      store.kvSwap = swap;
+      expect(arrived).toBe(2);
+      expect(opens()).toEqual(["rc-700-1", "rc-700-2"]);
+      again.world.noWindow = false;
+      tick += 60_000;
+      await again.server.gm.sweepEarned();
+      expect(opens()).toEqual(["rc-700-1", "rc-700-2"]);
+      await again.server.gm.gameEvents([login()]);
+      expect(opens()).toEqual(["rc-700-1", "rc-700-2", "rc-700-3"]);
+    } finally {
+      tick = T0;
+    }
+  }, 20000);
+
+  it.each(["askResultLost", "askException"])("a reward window with an unknown open result (%s) stays off the clock's retry list", async (failure) => {
+    const { server, calls } = await made({ [failure]: true, resultWaitMs: 30 });
+    const opens = () => calls.filter((c) => c.method === "ask" && c.params.action !== "close");
+    const T0 = tick;
+    try {
+      await server.gm.chronicle({ ...quest, choose: [{ label: "One hundred", kind: "credits", count: 100 }, { label: "Two hundred", kind: "credits", count: 200 }] });
+      await server.gm.gameEvents([event("complete")]);
+      expect(opens()).toHaveLength(1);
+      if (failure === "askResultLost") expect(calls.some((c) => c.method === "ask" && c.params.action === "close" && c.params.ask === "rc-700-1")).toBe(true);
+      tick += 60_000;
+      await server.gm.sweepEarned();
+      expect(opens()).toHaveLength(1);
+    } finally {
+      tick = T0;
+    }
+  }, 20000);
 
   it("two identical loot rewards of two quests are two rewards: the first's late answer settles it alone, and the second is sent on its own", async () => {
     const { server, world, rolls, lootGifts } = await made({ resultWaitMs: 30 });
