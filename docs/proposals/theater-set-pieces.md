@@ -1,8 +1,8 @@
 # A set piece the bridge can take down
 
-**Works with limits (#398).** The native theater places a group at a requested horizontal point and owns the IDs of its direct children. A prior dev-server check placed and removed the crashed X-wing set. Height, client visibility and cleanup beyond that one set need proof before a table enters the catalog. Use the native path for reviewed scenery. If it cannot stand at a usable height with the existing calls, leave that table out.
+**Works, with these limits (#398).** The native theater places a group at a requested horizontal point and owns the IDs of its direct children. The [dev trial of 2026-12-19](#dev-trial-2026-12-19) placed and removed the crashed X-wing and the graveyard. Nothing was saved. Destroying the master removed every child. Every child of the graveyard stood at the master's height, so flat ground must be chosen. Survival across a restart was not tried. Use the native path for reviewed scenery. If it cannot stand at a usable height with the existing calls, leave that table out.
 
-This is a source study for [#398](https://github.com/magaoidh-swg/swg-gamemaster/issues/398). There was no new game run. Source notation follows [the systems study](game-systems-and-hooks.md#how-to-check-the-findings). Script and data lines are from [dsrc at e91f0d9d](https://github.com/magaoidh-swg/swgsource-dsrc/tree/e91f0d9dce793e141dd7d31ad65dd67a7e05f9a0/sku.0/sys.server/compiled/game). Server C++ uses the study's revision.
+This is a source study for [#398](https://github.com/magaoidh-swg/swg-gamemaster/issues/398), with the placement trial recorded below. Source notation follows [the systems study](game-systems-and-hooks.md#how-to-check-the-findings). Script and data lines are from [dsrc at e91f0d9d](https://github.com/magaoidh-swg/swgsource-dsrc/tree/e91f0d9dce793e141dd7d31ad65dd67a7e05f9a0/sku.0/sys.server/compiled/game). Server C++ uses the study's revision.
 
 ## The master and its objects
 
@@ -30,7 +30,7 @@ There are **47** checked-in tables in `D/theater/`. Count the recursive `.tab` p
 
 Start with event-perk basenames and human labels from `D/event_perk/perk_data.tab:36–96`. Names and scene hints are catalog data. `crashed_xwing.tab:1–6` has four rows, the hull and three effects with empty script columns. `graveyard.tab:1–17` has 15 static rows and zero y offsets. Inspect inherited template scripts, persistence, visibility and snap behaviour as well as row scripts. A valid table can still be a quest or encounter with state of its own.
 
-The engine creates the master at y=0 and applies row offsets from its position. The shared snap flag is tested in `G/object/ServerObject.cpp:1359–1375`. The [existing height note](../knowledge/a-theater-is-made-at-height-zero.md) records a prior dev eval with null creator: the X-wing hull stood at ground height 5.0, its effects at 8.02 and 7.82, the master at 0.0. All five were unsaved and gone five seconds after destroying the master. This observed height is not predicted by the static snap flag alone. Console placement, the graveyard, slopes and rendered appearance remain open.
+The engine creates the master at y=0 and applies row offsets from its position. The shared snap flag is tested in `G/object/ServerObject.cpp:1359–1375`. The [existing height note](../knowledge/a-theater-is-made-at-height-zero.md) records a prior dev eval with null creator: the X-wing hull stood at ground height 5.0, its effects at 8.02 and 7.82, the master at 0.0. All five were unsaved and gone five seconds after destroying the master. This observed height is not predicted by the static snap flag alone. The [dev trial of 2026-12-19](#dev-trial-2026-12-19) placed the graveyard on uneven ground: every child stood at the master's height. Survival across a restart remains open.
 
 ## What the bridge and service could do
 
@@ -42,3 +42,21 @@ The engine creates the master at y=0 and applies row offsets from its position. 
 
 1. **Repeat the placement through the console path on leased dev.** Use a dev-only `eval` class with `run(obj_id self, dictionary args)` on the selected planet process, with no `player` argument. Choose a clear exterior flat point above y=0 and a nearby sloping point by sampling `getHeightAtLocation(x,z)` at the row offsets. Use one standing test character positioned server-side with both sites in view. Take a baseline with `getObjectsInRange(point, 16.0f)` at each site. Call `createTheater("datatables/theater/event_perk/crashed_xwing.iff", flat, probeScript, null, null, TLT_none)` and the same call with `graveyard.iff` at the slope. The temporary master script logs `OnTheaterCreated`, every row's ID, template, actual location, local terrain height and `isObjectPersisted`. Read the master separately by ID. Require 4 and 15 known live children respectively, all unsaved, with x/z and heading consistent with the rows. Capture **one picture** showing the hull, visible effects and graveyard in the same frame. If they cannot be framed together, prioritize the hull and effects and record the static set's visual status as unverified.
 2. **Prove the set goes away.** Run `destroyObject(master)` for each returned master ID, then after five seconds read the masters and exact child IDs for absence and compare the range search with the baseline. Repeat the create/destroy in one eval call to exercise pending cleanup, using the callback and range delta to detect late children. In a server-only follow-up, exchange the two sites to separate template effects from slope effects. When the bridge change is built, repeat with `world place/check/remove`, then place once more and send `lease action=off` to that process. Within 30 seconds check the masters and children by ID and confirm no saved rows. For restart proof, leave one temporary set under the lease, suspend service re-placement, restart only the leased dev game process and verify the old set did not reload. Reset and release dev. Admit only sets whose height, appearance and cleanup meet the trial.
+
+## Dev trial, 2026-12-19
+
+The source study asked for placement through the console path on leased dev, with one standing test character in view. The dev trial of 2026-12-19 placed two event-perk tables with the native call.
+
+**What was tried.** `createTheater` of the crashed X-wing (four rows) on clear ground, and of the graveyard (fifteen rows) on uneven ground. Reading every child after `OnTheaterCreated`. Destroying each master. Placing and destroying in one call. A client picture of the crashed X-wing.
+
+**What was seen.** `OnTheaterCreated` named every child. Nothing was saved to the game's database: master and children were unpersisted. Destroying the master removed every child. Place and destroy at once left nothing; no child was ever made. Every child of the graveyard sat at the master's height: all fifteen stood at one height over ground that varied by about 1.8 metres, so stones floated or sank. The crashed X-wing was visible in the client.
+
+**What was not tried.** Survival across a game-server restart. Lease-off cleanup of a theater. Placement through the bridge's world verb. Other tables. Nothing saved suggests a theater is gone after a restart, but that is not proven.
+
+**Conclusion.** Works, with these limits. Flat ground must be chosen, or a spot whose height spread is too large must be refused. Building it for real would need:
+
+- `world` kind `theater` with a reviewed catalog of scenery tables
+- a height sample of the chosen footprint, and refusal of uneven ground
+- never persisting the master
+- confirming every unsaved child after `OnTheaterCreated`, then destroying the master to remove the set
+- a restart check once the kind is built, before the catalog is offered
