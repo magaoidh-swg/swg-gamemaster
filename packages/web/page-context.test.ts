@@ -86,9 +86,17 @@ describe("the registry of pages", () => {
     // the plain forms (#481, step 5): one tool, and words for each kind of form the page holds
     // an arc's dates have an address of their own (/roadmap/:id), not a dialog over the roadmap (#481 review)
     expect(PAGES["/roadmap"]?.tools).toBeUndefined();
-    for (const route of ["/tickets/:id", "/roadmap/:id", "/agents", "/tells", "/rules", "/settings"]) {
+    const plain = {
+      "/tickets/:id": ["ticket"],
+      "/roadmap/:id": ["arc_dates"],
+      "/agents": ["agents", "name"],
+      "/tells": ["name"],
+      "/rules": ["agent_tools", "rules"],
+      "/settings": ["settings"],
+    };
+    for (const [route, kinds] of Object.entries(plain)) {
       expect(PAGES[route]?.tools, route).toEqual([FILL]);
-      expect(Object.keys(PAGES[route]?.forms ?? {}).length, route).toBe(route === "/agents" ? 2 : 1);
+      expect(Object.keys(PAGES[route]?.forms ?? {}).sort(), route).toEqual(kinds);
     }
     expect(PAGES["/agents"]?.forms?.agents).toMatch(/never a model on the person's own machine/);
   });

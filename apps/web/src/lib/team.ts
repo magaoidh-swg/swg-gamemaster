@@ -91,6 +91,11 @@ export const ROLE_WORDS: Readonly<Record<string, string>> = {
 /** A role id as a page names it: its word, else the name the server gave, else the id. */
 export const roleWord = (role: string, name?: string): string => ROLE_WORDS[role] ?? name ?? role;
 
+const ROLE_NAMED: Readonly<Record<string, string>> = { support: "Support", gamemaster: "the Game Master", narrator: "the Game Master", staff: "the Game Master", author: "the Writer", reviewer: "Review feedback", qa: "the Tester key", developer: "the Developer key" };
+
+/** The agent's name in an action or password prompt. */
+export const agentNamed = (role: string): string => ROLE_NAMED[role] ?? role;
+
 /** The names of one agent: those bound to its role, in name order. */
 export function namesOf<T extends { name: string; mode: string }>(names: readonly T[], role: string): T[] {
   return names.filter((n) => n.mode === role).sort((a, b) => a.name.localeCompare(b.name));

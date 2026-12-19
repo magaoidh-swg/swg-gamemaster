@@ -23,6 +23,10 @@
  * after a preflight the service never answers, so another web site cannot send it). No I/O here.
  */
 
+import { agentNamed } from "../../apps/web/src/lib/team.js";
+
+export { agentNamed };
+
 /**
  * How the web application is reached (#386): behind a password; declared private (no password, and
  * the person who runs the service said only the owner can reach it); or open (no password, and
@@ -45,22 +49,17 @@ export interface AgainRefusal {
 const SET_PASSWORD = "or set SWG_MCP_WEB_PASSWORD in this application's configuration, and this page asks for it (or SWG_MCP_WEB=private, only when nobody but the owner can reach this page)";
 
 /** The pages' word for a role in a refusal (as roleWord in apps/web/src/lib/team.ts): "the Game Master", "the Tester key". */
-const ROLE_NAMED: Readonly<Record<string, string>> = { support: "Support", gamemaster: "the Game Master", narrator: "the Game Master", staff: "the Game Master", author: "the Writer", reviewer: "Review feedback", qa: "the Tester key", developer: "the Developer key" };
-
 /** A connection key that opens the game to whoever holds it, on a deployment with no password. */
 export const openKeyRefusal = (agent: string, variable: string): string =>
   `This web application has no password, so it never makes a key for ${agent}: whoever holds that key acts on the game through this application. The person who runs this application sets it in its configuration (${variable}), ${SET_PASSWORD}.`;
 
 /** A mode's policy that lets it act with nobody asked, on a deployment with no password. */
 export const openPolicyRefusal = (mode: string): string =>
-  `This web application has no password, so it never lets ${ROLE_NAMED[mode] ?? mode} act with nobody asked. The person who runs this application sets approvalPolicy for ${mode} in its settings file, ${SET_PASSWORD}.`;
+  `This web application has no password, so it never lets ${agentNamed(mode)} act with nobody asked. The person who runs this application sets approvalPolicy for ${mode} in its settings file, ${SET_PASSWORD}.`;
 
 /** The ruleset loosened, on a deployment with no password: what to set instead. */
 export const openRulesetRefusal = (switches: readonly string[]): string =>
   `This web application has no password, so it never loosens the server's ruleset (${switches.join("; ")}): it could let any player ask an agent for things. The person who runs this application sets SWG_MCP_RULESET (official, personal, testing or custom) and, under custom, rules in the settings file, then takes back what was saved here with "Use the configuration", ${SET_PASSWORD}.`;
-
-/** The pages' word for a mode's agent in a sentence: "the Game Master"; the mode's id when the pages have no word for it. */
-export const agentNamed = (mode: string): string => ROLE_NAMED[mode] ?? mode;
 
 /**
  * A tool switched back on for an agent (#427), on a deployment with no password: what to set instead. Switching one

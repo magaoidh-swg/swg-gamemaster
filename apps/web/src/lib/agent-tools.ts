@@ -45,6 +45,14 @@ export interface AgentToolsView {
   line?: string;
 }
 
+/** The tools the Writer may propose restoring from the open list. */
+export const restorableTools = (tools: readonly AgentTool[]): AgentTool[] => tools.filter((tool) => !tool.on && !tool.locked && !tool.name.includes("*"));
+
+export function canProposeToolRestore(view: AgentToolsView | undefined, open: string | undefined): boolean {
+  const agent = view?.agents.find((a) => a.mode === open);
+  return Boolean(view?.held && view.actions && agent && restorableTools(agent.tools).length);
+}
+
 /** What the service is asked to change for one agent. */
 export interface ToolsChange {
   on?: string[];

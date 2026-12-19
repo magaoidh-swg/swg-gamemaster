@@ -1,10 +1,11 @@
 // A plain form lends the Writer its tool while it is open (#481, step 5): a ticket's answer, a name's form, an arc's
 // dates, the Settings page's (the arc schedule and each job's model), an agent's own model on the Agents page, the Rules. The rules of the tool are lib/page-form.ts; this is where the form's values
 // meet the Writer's one conversation (components/writer-provider.tsx), and where a person sees what it set (a line
-// with Undo for each field of free text) and what it proposed (beside the saved value, with Use and Dismiss). Nothing
-// here saves: the page's own button does. A form is one entry's: its marks and proposals go with that entry, and a
+// with Undo for each field of free text) and what it proposed (beside the saved value, with Use and Dismiss). Use fills
+// the draft or delegates to the page's own save. A form is one entry's: its marks and proposals go with that entry, and a
 // page that draws the form for another entry keys it by the entry, so nothing carries over (#481 review).
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { FILL } from "@/lib/page-context";
 import { dismissProposal, fieldWords, fill, fillAnswer, fillTool, freshMarks, groupOf, marked, NO_MARKS, refusal, shownFields, undoSet, takeProposal, type FormMarks, type PlainForm, type Proposal } from "@/lib/page-form";
@@ -19,6 +20,7 @@ export interface PageFormWriter {
   dropped: Readonly<Record<string, string>>;
   /** What is saved, by field: what a proposal is shown beside. */
   saved: Readonly<Record<string, string>>;
+  taking: boolean;
   undo: (field: string) => void;
   take: (group: string) => void;
   dismiss: (group: string) => void;
@@ -33,8 +35,8 @@ export interface FreshForm {
 export interface PageFormOptions {
   /** What the service holds now, by field: a proposal is judged against it and shown beside it, never the unsaved input. */
   saved: Readonly<Record<string, string>>;
-  /** The person pressed Use on a proposal: the page's own change with every value of it, as if they had chosen them. Unset: they go into the form. */
-  use?: (values: Record<string, string>) => void;
+  /** Apply the proposal as if the person had chosen it. A save returns false if it did not take effect. */
+  use?: (values: Record<string, string>) => void | Promise<boolean>;
   /** The person may use the form now (a page that shows it read-only lends nothing). */
   on?: boolean;
   /**
@@ -55,6 +57,8 @@ export function usePageForm(form: PlainForm, values: Readonly<Record<string, str
   // what the Writer did is held for the form's entry: another entry's form starts with nothing of the one before
   const here = `${kind}\u0000${entry ?? ""}`;
   const [did, setDid] = useState<{ at: string; marks: FormMarks }>({ at: here, marks: NO_MARKS });
+  const [taking, setTaking] = useState(false);
+  const pending = useRef(false);
   const marks = did.at === here ? did.marks : NO_MARKS;
   const change = (step: (old: FormMarks) => FormMarks) => setDid((d) => ({ at: here, marks: step(d.at === here ? d.marks : NO_MARKS) }));
   const now = useRef({ form, values, apply, saved, change, marks, use: options.use, fresh: options.fresh });
@@ -114,6 +118,7 @@ export function usePageForm(form: PlainForm, values: Readonly<Record<string, str
     proposals: shown.proposals,
     dropped: shown.dropped,
     saved,
+    taking,
     undo: (field) => {
       const { marks: next, was } = undoSet(marks, field);
       if (was === undefined) return;
@@ -121,25 +126,36 @@ export function usePageForm(form: PlainForm, values: Readonly<Record<string, str
       change(() => next);
     },
     take: (group) => {
+      const proposal = shown.proposals[group];
+      if (!proposal || pending.current) return;
+      pending.current = true;
+      setTaking(true);
       void (async () => {
         let at: Awaited<ReturnType<typeof current>>;
         try {
           at = await current();
         } catch {
-          now.current.change((old) => ({ ...dismissProposal(old, group), dropped: { ...old.dropped, [group]: "The Writer's proposal was not used: the page could not read what the server holds now. Try Use again." } }));
+          toast.error("The page could not read what the server holds now. Try Use again.");
           return;
         }
-        if (at.form.kind !== kind || at.form.entry !== entry) return;
-        const proposal = now.current.marks.proposals[group];
+        if (at.form.kind !== kind || at.form.entry !== entry || now.current.marks.proposals[group] !== proposal) return;
         const taken = takeProposal(now.current.marks, at.form, at.values, at.saved, group);
-        now.current.change((old) => takeProposal(old, at.form, at.values, at.saved, group).marks);
-        if (!taken.use) return;
-        if (now.current.use) now.current.use(taken.use);
-        else now.current.apply({ ...now.current.values, ...taken.use });
-        if (proposal?.conversation) recordProposalDecision(proposal.conversation, { form: kind, entry, group, values: taken.use, decision: "used" });
-      })();
+        if (!taken.use) {
+          change((old) => takeProposal(old, at.form, at.values, at.saved, group).marks);
+          return;
+        }
+        if (now.current.use) {
+          if (await now.current.use(taken.use) === false) return;
+        } else now.current.apply({ ...now.current.values, ...taken.use });
+        change((old) => old.proposals[group] === proposal ? dismissProposal(old, group) : old);
+        if (proposal.conversation) recordProposalDecision(proposal.conversation, { form: kind, entry, group, values: taken.use, decision: "used" });
+      })().finally(() => {
+        pending.current = false;
+        setTaking(false);
+      });
     },
     dismiss: (group) => {
+      if (pending.current) return;
       const proposal = shown.proposals[group];
       if (proposal?.conversation) recordProposalDecision(proposal.conversation, { form: kind, entry, group, values: proposal.values, decision: "dismissed" });
       change((old) => dismissProposal(old, group));
@@ -182,19 +198,28 @@ export function PageFormLines({ form, writer, only }: { form: PlainForm; writer:
         };
         return (
           <div key={`proposed-${group}`} className="flex flex-wrap items-center gap-2" aria-label={`The Writer's proposal for ${g.label}`}>
-            <span>
+            <span className="min-w-0 wrap-anywhere">
               {alone ? "The Writer proposes: " : <>The Writer proposes for <span className="font-medium">{g.label}</span>: </>}
-              {Object.entries(p.values).map(([name, value], i) => (
-                <span key={name}>
-                  {i ? "; " : ""}
-                  <span className="font-medium">{short(name)}</span>: saved {words(name, writer.saved[name] ?? "")} → {words(name, value)}
-                </span>
-              ))}
+              {Object.entries(p.values).map(([name, value], i) => {
+                const f = field(name);
+                const action = f?.proposalText?.(value);
+                return (
+                  <span key={name}>
+                    {i ? "; " : ""}
+                    {action ? <span className="whitespace-pre-wrap">{action}</span> : (
+                      <>
+                        <span className="font-medium">{short(name)}</span>: saved {words(name, writer.saved[name] ?? "")} → <span className="whitespace-pre-wrap">{words(name, value)}</span>
+                      </>
+                    )}
+                    {f?.type === "text" && f.max !== undefined ? <span className="text-muted-foreground"> ({value.length}/{f.max} characters)</span> : null}
+                  </span>
+                );
+              })}
             </span>
-            <Button type="button" size="sm" variant="secondary" onClick={() => writer.take(group)}>
+            <Button type="button" size="sm" variant="secondary" disabled={writer.taking} onClick={() => writer.take(group)}>
               Use
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => writer.dismiss(group)}>
+            <Button type="button" size="sm" variant="ghost" disabled={writer.taking} onClick={() => writer.dismiss(group)}>
               Dismiss
             </Button>
           </div>
