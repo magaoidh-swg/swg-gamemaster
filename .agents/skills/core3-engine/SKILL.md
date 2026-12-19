@@ -21,6 +21,8 @@ the fork, [magaoidh-swg/swgemu-Core3](https://github.com/magaoidh-swg/swgemu-Cor
 and `.agents/skills/` (`swg-build-test`). Read those before writing Lua; this skill keeps only
 what the driver adds.
 
+The installed, locked copies of the manual skills are `core3-lua`, `core3-server` and `core3-tuning`, in `.agents/skills/` (AGENTS.md section 3, "The shared SWG skills").
+
 ## Facts
 
 - **Lua is the tool.** There is no typed tool for each job. The driver has one tool for each way

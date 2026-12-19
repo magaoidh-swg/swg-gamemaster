@@ -17,8 +17,14 @@ function markdownFiles(dir: string, out: string[] = [], ext = ".md"): string[] {
   return out;
 }
 
+// The shared SWG skills tools/install-skills.mjs installs (its record names them) are another
+// repository's documentation, ignored by git: not checked here.
+const RECORD = ".agents/swg-agent-skills-installed.json";
+const installed: string[] = existsSync(RECORD) ? JSON.parse(readFileSync(RECORD, "utf8")).skills : [];
+const isInstalled = (f: string) => installed.some((name) => f.startsWith(`.agents/skills/${name}/`) || f.startsWith(`.claude/skills/${name}/`));
+
 // The project site is documentation too: the same two wording rules apply to its pages.
-const files = [...markdownFiles("."), ...markdownFiles("site", [], ".html")];
+const files = [...markdownFiles("."), ...markdownFiles("site", [], ".html")].filter((f) => !isInstalled(f));
 const isHistory = (f: string) => f.startsWith("docs/history/");
 
 describe("documentation", () => {

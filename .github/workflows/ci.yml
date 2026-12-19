@@ -31,6 +31,14 @@ jobs:
       TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/gm
     steps:
       - uses: actions/checkout@v4
+      # The shared SWG skills of the release swg-agent-skills.lock.json pins (AGENTS.md section 3),
+      # before the tests that read the skills: apply verifies the commit and the inventory digest,
+      # check (offline) fails on any drift.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node tools/install-skills.mjs apply --lock swg-agent-skills.lock.json
+      - run: node tools/install-skills.mjs check --lock swg-agent-skills.lock.json
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5

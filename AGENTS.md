@@ -168,6 +168,42 @@ through the pointers in `.claude/skills/`). Load the one that fits before you st
 | [`core3-engine`](.agents/skills/core3-engine/SKILL.md) | Core3 as far as its driver needs |
 | [`gm-in-game-test`](.agents/skills/gm-in-game-test/SKILL.md) | Trying a change in the real game, and what went wrong before |
 
+**The shared SWG skills** of [magaoidh-swg/swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills)
+(plugins `swg-source`, `swg-client`, `swg-handoff` and `core3`) are installed into this checkout
+from the release pinned in `swg-agent-skills.lock.json`, by the installer copied from that release
+as `tools/install-skills.mjs`. Git ignores what it writes. In a new clone or worktree, before the
+first session:
+
+```sh
+node tools/install-skills.mjs apply --lock swg-agent-skills.lock.json
+node tools/install-skills.mjs check --lock swg-agent-skills.lock.json
+```
+
+`check` prints the release and commit in effect (CI runs both). If a skill below is missing, say
+so in your report instead of guessing; do not read a copy from another checkout.
+
+| Task | Skill (relative path) |
+|---|---|
+| How the NGE server works: the console, `runScript`, triggers, objvars, datatables, string ids, login, tells, mail | `swg-source-server`: `.agents/skills/swg-source-server/SKILL.md` |
+| Which NGE build target to run for a script, a table or a template, and what it changes | `swg-source-build`: `.agents/skills/swg-source-build/SKILL.md` |
+| Choosing a read or write interface to the NGE server for a tool, and restricting console and script access | `swg-source-integration`: `.agents/skills/swg-source-integration/SKILL.md` |
+| A running NGE client's configuration, a missing asset, a UI binding or label | `swg-source-client-runtime`: `.agents/skills/swg-source-client-runtime/SKILL.md` |
+| Building or packaging an NGE client | `swg-source-client-build` (64-bit) or `swg-source-client-build-stock` (stock Win32): `.agents/skills/swg-source-client-build/SKILL.md`, `.agents/skills/swg-source-client-build-stock/SKILL.md` |
+| Core3 Lua and its engine pitfalls | `core3-lua`: `.agents/skills/core3-lua/SKILL.md` |
+| Building and running a Core3 server, its console and logs | `core3-server`: `.agents/skills/core3-server/SKILL.md` |
+| Core3 rates and feature switches | `core3-tuning`: `.agents/skills/core3-tuning/SKILL.md` |
+| Start a test character, capture the client, log out | `swg-client-drive`: `.agents/skills/swg-client-drive/SKILL.md` |
+| Choose and publish evidence for a deployed change | `swg-client-verify`: `.agents/skills/swg-client-verify/SKILL.md` |
+| Triage an issue, delegate, hand back or resume work | `swg-handoff-triage`: `.agents/skills/swg-handoff-triage/SKILL.md` |
+
+A brief that delegates work names each skill above that the task needs, with its path. A shared
+skill grants no permission: commands, tests and rules for this repository are in this file and
+in our own skills. When a shared skill is wrong, run `check` and note the release and commit, and
+follow the skills repository's
+[correction route](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/CONTRIBUTING.md): a
+fact true of any server goes there after its privacy check, what applies only here goes into this
+repository, and deployment details go to neither.
+
 **Agent setup**, the same for every coding harness. Run `bun run agents:setup` once after you
 clone, and again to update:
 
@@ -176,11 +212,11 @@ clone, and again to update:
   queries leave the machine: ask about a library, never send project text), and the Strands
   Agents documentation server for `apps/studio` (needs `uv`). A harness asks you to approve them,
   and reads them only in a folder you trust.
-- **The shared SWG server skills**, the plugins `swg-source` and `core3` of
-  [magaoidh-swg/swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills): what is
-  true of any SWG Source or Core3 server. `.claude/settings.json` offers them to Claude Code when
-  you trust the folder; the setup installs them for this clone with the `claude` and `codex`
-  command lines it finds on the PATH. Another harness: `bunx skills add magaoidh-swg/swg-agent-skills`.
+- **The shared SWG skills** above: the setup runs the installer's `apply` and `check` with
+  `swg-agent-skills.lock.json`. They come by that route alone: do not also install or enable
+  the `swg-agent-skills` plugins for this folder, or each skill is there twice. To move to a new
+  release, follow the skills repository's guide to adopting (`update-lock` from the release's
+  inventory, and the installer copied from the same commit).
 - **Third-party skills**, pinned to a commit in `scripts/agent-skills.json`: shadcn/ui's own skill
   and three of Docker's. The setup copies them into `.agents/skills/` and `.claude/skills/`, where
   git ignores them. To update one, change its commit there.

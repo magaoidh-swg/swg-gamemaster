@@ -18,6 +18,8 @@ database. `bun run agents:setup` installs it (AGENTS.md section 3, "Agent setup"
 this skill does not repeat it. What each fact means for this product is in
 [docs/knowledge/](../../../docs/knowledge/README.md).
 
+The installed, locked copy of the manual skill is `swg-source-server`, at `.agents/skills/swg-source-server/SKILL.md` (AGENTS.md section 3, "The shared SWG skills").
+
 ## Where our sources are
 
 The shared skill cites the upstream SWG-Source repositories. The game this product runs is built

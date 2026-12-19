@@ -14,10 +14,28 @@ const SHARED_SKILL = "https://github.com/magaoidh-swg/swg-agent-skills/blob/main
 const POINTERS = ".claude/skills";
 
 /** The third-party skills bun run agents:setup copies in (scripts/agent-skills.json): not ours, and ignored by git. */
-const PINNED: { sources: Array<{ repo: string; commit: string; licence: string; docs: string; skills: string[] }>; plugins: { marketplace: string; name: string; install: string[] } } = JSON.parse(readFileSync("scripts/agent-skills.json", "utf8"));
+const PINNED: { sources: Array<{ repo: string; commit: string; licence: string; docs: string; skills: string[] }> } = JSON.parse(readFileSync("scripts/agent-skills.json", "utf8"));
 const THIRD_PARTY = new Set(PINNED.sources.flatMap((s) => s.skills.map((path) => basename(path))));
 
-const folders = (dir: string) => readdirSync(dir).filter((name) => statSync(`${dir}/${name}`).isDirectory() && !THIRD_PARTY.has(name)).sort();
+/**
+ * The shared SWG skills, installed by tools/install-skills.mjs from the release swg-agent-skills.lock.json pins:
+ * not ours either, and ignored by git. The install record names them once they are installed; before that
+ * there are none on disk.
+ */
+const LOCK_FILE = "swg-agent-skills.lock.json";
+const RECORD_FILE = ".agents/swg-agent-skills-installed.json";
+const LOCK: { release: string; commit: string; inventory_sha256: string; plugins: string[] } = JSON.parse(readFileSync(LOCK_FILE, "utf8"));
+const RECORD: { release: string; commit: string; skills: string[] } | undefined = existsSync(RECORD_FILE) ? JSON.parse(readFileSync(RECORD_FILE, "utf8")) : undefined;
+const INSTALLED = new Set(RECORD?.skills ?? []);
+const ignoredByGit = (paths: string[]) => {
+  try {
+    return execFileSync("git", ["check-ignore", "--no-index", ...paths], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
+  } catch {
+    return []; // exit 1: none of them is ignored
+  }
+};
+
+const folders = (dir: string) => readdirSync(dir).filter((name) => statSync(`${dir}/${name}`).isDirectory() && !THIRD_PARTY.has(name) && !INSTALLED.has(name)).sort();
 const read = (file: string) => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 
 /** The front matter of a skill file: its fields, and the text after it. */
@@ -104,11 +122,23 @@ describe("the agent setup (bun run agents:setup)", () => {
     expect(ignored.sort()).toEqual(paths.sort());
   });
 
-  it("offers the shared plugins Claude Code is told about, and declares the same documentation servers for Claude Code and Codex", () => {
-    const settings = JSON.parse(read(".claude/settings.json"));
-    const { marketplace, name, install } = PINNED.plugins;
-    expect(settings.extraKnownMarketplaces[name].source).toEqual({ source: "github", repo: marketplace });
-    expect(Object.keys(settings.enabledPlugins).sort()).toEqual(install.map((p) => `${p}@${name}`).sort());
+  it("installs the shared SWG skills from a locked release by the file route alone, where git ignores them", () => {
+    expect(LOCK.release).toMatch(/^v\d+\.\d+\.\d+$/);
+    expect(LOCK.commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(LOCK.inventory_sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(existsSync("tools/install-skills.mjs")).toBe(true);
+    // one route per skill: no harness is told to load the same skills as a plugin
+    expect(existsSync(".claude/settings.json") && read(".claude/settings.json").includes("swg-agent-skills")).toBe(false);
+    if (!RECORD) return; // not installed in this checkout: nothing on disk to hold
+    expect([RECORD.release, RECORD.commit]).toEqual([LOCK.release, LOCK.commit]);
+    const paths = [...INSTALLED].flatMap((name) => [`${SKILLS}/${name}/SKILL.md`, `${POINTERS}/${name}/SKILL.md`]).concat(RECORD_FILE);
+    expect(ignoredByGit(paths).sort()).toEqual(paths.sort());
+    // and none of them shares a name with a skill of ours that git tracks
+    const tracked = execFileSync("git", ["ls-files", "--", ...[...INSTALLED].map((name) => `${SKILLS}/${name}/`)], { encoding: "utf8" }).trim();
+    expect(tracked).toBe("");
+  });
+
+  it("declares the same documentation servers for Claude Code and Codex", () => {
     const servers = Object.keys(JSON.parse(read(".mcp.json")).mcpServers).sort();
     const codex = [...read(".codex/config.toml").matchAll(/^\[mcp_servers\.([a-z0-9-]+)\]$/gm)].map((m) => m[1]).sort();
     expect(codex).toEqual(servers);
@@ -119,6 +149,7 @@ describe("paths written in backticks", () => {
   // What a path of this repository starts with. `script/…` and `src:…` are the game's, in other repositories.
   const ROOTS = [".agents", ".claude", ".github", "apps", "deploy", "docs", "drivers", "packages", "plugins", "prompts", "scripts", "site", "skills", "tests"];
   const looksLikeOurs = new RegExp(`^(?:${ROOTS.map((r) => r.replace(".", "\\.")).join("|")})/[A-Za-z0-9_./-]*$`);
+  const SHARED_PATH = /^\.(agents|claude)\/skills\/[a-z0-9-]+\//;
   const pages = [
     "AGENTS.md",
     ...skills.map((name) => `${SKILLS}/${name}/SKILL.md`),
@@ -135,7 +166,9 @@ describe("paths written in backticks", () => {
         const path = (m[1] ?? "").replace(/[.,;:]+$/, "");
         if (!looksLikeOurs.test(path)) continue;
         checked += 1;
-        if (!existsSync(path.replace(/\/$/, ""))) missing.push(`${page}: ${path}`);
+        const target = path.replace(/\/$/, "");
+        // a shared skill's path is there once the installer ran; before that, git ignores where it goes
+        if (!existsSync(target) && !(SHARED_PATH.test(target) && !RECORD && ignoredByGit([target]).length)) missing.push(`${page}: ${path}`);
       }
     }
     expect(missing).toEqual([]);
