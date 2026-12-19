@@ -22,6 +22,11 @@ error above its last line has failed.
   a green run without it has not checked them.
 - **A PostgreSQL test that times out at 5000 ms** on a busy machine is the machine, not the change:
   run that file alone before you look further. CI is the judge.
+- **The full suite's truth is a Linux run** (`oven/bun:1.4.5`, a throwaway PostgreSQL, below), as
+  CI runs it. Known Windows-only failures, also on `main`, are not regressions: three in
+  `tests/bridge-release.test.ts` (git's tag signing, below), timeouts in `story.test.ts` and
+  `resources.test.ts` under load (they pass alone), and "claims an identical grant atomically on
+  SQLite". Name them in the pull request; any other failure is yours.
 - **Bun is the package manager, the script runner and the runtime** (#444): the lockfile is
   `bun.lock`, the image runs `bun /app/<driver>-mcp.mjs`, and the tests run in Bun.
   - **`bun run test`, never `bun test`.** `bun test` is Bun's own runner and cannot run vitest's
@@ -60,7 +65,7 @@ error above its last line has failed.
   are gone). Nothing reads it; delete it. While it is there, a test that checks whether a path
   exists (`tests/skills.test.ts`, `tests/docs.test.ts`) passes here and fails in CI for a path
   that only that folder makes true: run those two in a fresh worktree too.
-- **A git config that signs commits and tags** (a WSL clone of a person who signs) makes
+- **A git config that signs commits and tags** (a WSL clone or a Windows machine of a person who signs) makes
   `tests/bridge-release.test.ts` wait for ever at its `git tag`, not only its commit: run the tests
   with `GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false
   GIT_CONFIG_KEY_1=tag.gpgsign GIT_CONFIG_VALUE_1=false` in that command's environment only.
@@ -146,6 +151,11 @@ answers the service's `docker exec` calls, and the test decides what the game sa
 - **To extend it**: add the reply of your verb or action to `onExec`, next to the others, as
   the real game answers it ([the protocol](../../../docs/design/gm-bridge-protocol.md)). Keep
   every name made up. Then assert on `calls` (what was sent) and on the tool's text.
+- **A made-up game's `hello` must carry every mark the service requires**: `helloTen` in
+  `drivers/swg-source/hello.fixture.ts` (used by `gm.test.ts`, `scene.test.ts`,
+  `resources.test.ts` and the scenarios' `scenarios/game.ts`) and the `hello` reply of `boot()`.
+  A change to the required marks changes both. Why: a game whose `hello` lacks one gets every
+  other call refused.
 - **The runner of the turns** is played by the test: `inside()` in `drivers/swg-source/story.test.ts`
   ("the runner's turns") puts the tell intake, the turn desk, the agents, `/mcp` and `/runner` together
   over HTTP; the test writes inbox lines, claims a turn, calls tools with the turn's token through
