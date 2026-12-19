@@ -68,6 +68,12 @@ evidence.
 - **Nothing that names a real server or player leaves the test**: no address, no server name, no
   character name, no chat, in a commit, a fixture, an issue, a pull request or a picture. Replace
   names in a reply you keep as a fixture.
+- **Open every page picture before it goes public, and crop first.** Setup shows the allowed
+  addresses and the requester's address at the top, Settings a key's last characters, Audit
+  account labels; a full-page shot catches all of them.
+- **One checklist session per release, not a client per change.** Collect the merged pull
+  requests' lettered dev checklists into one written list and run it in one session on the test
+  stack, cheapest rung first for each check. Why: a client session is the slow part.
 
 ## Before
 
@@ -77,6 +83,8 @@ evidence.
    `ping` answers on any bridge; a verb the game lacks answers with nothing.
 2. **Is the planet up?** `game enumerate` lists the zones that run. Warp the test character there
    first (`player action=warp`; [why](../../../docs/knowledge/planets-start-when-first-visited.md)).
+   Prefer a same-planet warp: a server-side warp of a logged-in character to another planet
+   dropped its client, and its next two logins, once on a test stack (2026-12-19; cause not traced).
    A small test stack runs few planets: plan the test on those, and say when it needs another.
 3. **Is the character in the world?** Most verbs need the player online, and loaded: a story
    started for a character who is offline plays its first steps while the game is still loading.
@@ -113,12 +121,18 @@ evidence.
 2. Log the character out the game's own way (`/logout`) and wait for it to finish before closing
    the client. A character whose client is simply closed stays in the world for a while
    (seen in tests; *unverified* in the game's source).
+   After a `handback action=clean` of the character, the bridge's observer is detached and writes
+   no `logout` event until the next login: confirm the logout from the game's own log instead
+   (the `CustomerService` channel's `Logout:` line, written by `ServerObject::handleDisconnect`).
 3. Read the activity log once more: nothing should be waiting for approval, nothing still running.
 
 ## Reporting
 
 - In the pull request, under "Checked": what you did (and which rung), what the game showed,
   **what was stubbed**, and **what you could not try**. "Not tried in game" is a fine sentence; a claim nobody watched is not.
+- A checklist session reports each check as PASS (the reply line quoted, the picture's name),
+  FAIL (what came instead) or NOT RUN (why), never rounded up, then its findings most severe
+  first, each with the repository that must change.
 - In `README.md` and the design document's "How far each part has been tried", use the words that
   are true: "tested" (automated, the made-up game), "driven in a browser with no game", "played
   in game with a test character", "run over days with players".

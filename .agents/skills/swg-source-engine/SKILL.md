@@ -75,6 +75,11 @@ javac -encoding utf8 -Xlint:-options -implicit:none \
   -classpath data/$G -sourcepath dsrc/$G -d /tmp/check dsrc/$G/script/gm/gm_bridge.java
 ```
 
+Without a built game tree, compile every bridge script together with the stock scripts they touch
+against the source tree (`javac -encoding UTF-8 -implicit:none -sourcepath dsrc/$G -d /tmp/out …`)
+in a throwaway `eclipse-temurin:11-jdk` container, the game's Java 11; exit 0 is the check (the
+dsrc pull requests of bridge 10 name the files).
+
 A clean compile says the names and types are right, not that the verb works: that needs the game
 (skill `gm-in-game-test`). The service compiles an `eval` body the same way
 (`drivers/swg-source/eval.ts`).

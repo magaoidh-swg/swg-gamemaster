@@ -165,6 +165,12 @@ tool, `fill_form` (`apps/web/src/lib/page-form.ts`), and proposes what loosens t
 Agents: `agentsForm` in `plain-forms.ts`). Fields that mean nothing apart (a job's or an agent's provider, model
 and effort) are one proposal (`groups`), checked again at Use and dropped when an edit or a save makes it stale.
 A route declares the forms it holds (`forms`, `holds`), and the Studio refuses a form of another kind from it.
+A proposal card shows exactly the text Use fills (spaces and line breaks kept, invisible controls
+stripped, the same cleaned value in both), and "used" is recorded only once Use took effect (a
+draft filled, or the save behind a password succeeded); a cancelled prompt or a failed save leaves
+the proposal waiting (#600). No key, key ending or address ever enters a proposal or what the Writer
+is told; it gets only `hosted` yes or no. Use and Dismiss are recorded against the conversation that
+proposed, so the Writer owns its proposal on the next page (#592).
 Both points below were open in the plan and are settled by running it (`apps/studio/tests/test_forms.py` on the
 Studio's side, a headless browser on the page's).
 
