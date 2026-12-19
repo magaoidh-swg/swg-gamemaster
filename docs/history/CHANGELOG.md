@@ -22,7 +22,8 @@ a release gives that heading its version and starts an empty one.
   (the arc's budget checked in that step), so two services on one store, or a failure part way, never pay twice or lose
   one. Each try is owned by one service process and marked sent after every check, just before it goes. One the game
   gave nothing for (a full inventory, a logout) keeps its promise and is paid at the next login or with the new
-  `grant action=pay_owed`; one whose result is not known is never sent again nor counted paid by itself: its result is
+  `grant action=pay_owed`; a stop after the store step and before the payment is paid by the minute's clock to a
+  character still in the world, with a reward's window never shown offered, once; one whose result is not known is never sent again nor counted paid by itself: its result is
   read by request id and checked against the character and its ok, and otherwise only a person's record moves it
   (`grant action=clear_unsettled outcome=given|not_given`). A held reward is released only by a person, under every
   policy, for that reward at the worth shown (`pay_owed reward=… worth=…`). The quest after a completed one is written

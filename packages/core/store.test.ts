@@ -1199,6 +1199,31 @@ if (url) {
     }, 30_000);
   });
 
+  describe("migration 51 on PostgreSQL", () => {
+    it("drops what was earned and not paid in the old shape, and keeps the rest (#392)", async () => {
+      const { default: pg } = await import("pg");
+      const admin = new pg.Client({ connectionString: url });
+      await admin.connect();
+      const schema = `owed_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+      const there = new URL(url);
+      there.searchParams.set("options", `-c search_path=${schema}`);
+      try {
+        await admin.query(`create schema ${schema}`);
+        const s0 = await openStore({ databaseUrl: there.toString() });
+        const before = await owedBefore(s0);
+        await s0.close();
+        // as the release before #392 left it: 51 not applied
+        await admin.query(`delete from ${schema}.schema_migration where id = 51`);
+        const s = await openStore({ databaseUrl: there.toString() });
+        await expectOwedDropped(s, before);
+        await s.close();
+      } finally {
+        await admin.query(`drop schema if exists ${schema} cascade`);
+        await admin.end();
+      }
+    }, 30_000);
+  });
+
   describe("migration 42 on PostgreSQL", () => {
     it("closes again a ticket a change beside its close wrote over, and leaves every other ticket as it was", async () => {
       const { default: pg } = await import("pg");
@@ -1223,6 +1248,37 @@ if (url) {
       }
     }, 30_000);
   });
+}
+
+/**
+ * Migration 51 (#392): a store with rows in each old shape of what was earned and not paid: an unsettled grant's claim,
+ * a reward choice's row, a chronicle's record, an owed row, a promise and a given gift, and three payouts (waiting, one
+ * claimed and being paid, one paid), beside rows the migration leaves (a story run, the news edition).
+ */
+async function owedBefore(s0: Store) {
+  const ts = "2026-12-17T09:00:00.000Z";
+  const gift = (state: "promised" | "given") => ({ ts, role: "service", client: "", player: "kira", kind: "credits", amount: 100, value: 100, source: "quest" as const, state, text: "" });
+  const promised = await s0.addGift(gift("promised"));
+  const given = await s0.addGift(gift("given"));
+  for (const k of ["grant:unsettled:kira:abc", "earned:kira:chronicle:700:0", "reward-choice:700", "chronicle:700", "runof:700", "news:edition"]) await s0.kvSet(k, "{}");
+  await s0.addPayout({ player: "kira", arc: "a", phase: 0, rewards: "[]" }, ts);
+  await s0.addPayout({ player: "kira", arc: "a", phase: 1, rewards: "[]" }, ts);
+  await s0.addPayout({ player: "kira", arc: "a", phase: 2, rewards: "[]" }, ts);
+  const [waiting, claimed, done] = await s0.payouts({ arc: "a" });
+  await s0.markPayoutPaid(claimed!.n, "being paid x1y2", ts);
+  await s0.markPayoutPaid(done!.n, "100 credits paid", ts);
+  return { promised, given, waiting: waiting!.n, claimed: claimed!.n, done: done!.n };
+}
+
+/** What migration 51 leaves of `owedBefore`'s rows: the old shapes dropped, every other row as it was. */
+async function expectOwedDropped(s: Store, b: Awaited<ReturnType<typeof owedBefore>>) {
+  expect((await s.kvPrefix("")).map((r) => r.k).sort()).toEqual(["news:edition", "runof:700"]);
+  expect((await s.gifts({ player: "kira", states: ["promised", "given", "dropped"] })).map((g) => `${g.n} ${g.state}`).sort()).toEqual([`${b.given} given`, `${b.promised} dropped`].sort());
+  const after = await s.payouts({ arc: "a" });
+  expect(after.find((p) => p.n === b.waiting)?.result).toBe("NOT paid: dropped when the store moved to the owed-rewards ledger (#392)");
+  expect(after.find((p) => p.n === b.claimed)?.result).toBe("NOT paid: dropped when the store moved to the owed-rewards ledger (#392)");
+  expect(after.find((p) => p.n === b.done)?.result).toBe("100 credits paid");
+  expect(await s.payouts({ arc: "a", pending: true })).toEqual([]);
 }
 
 /**
@@ -1484,30 +1540,14 @@ describe("store helpers", () => {
     const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
     const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "owed.db");
     const s0 = await openStore({ file: f });
-    const ts = "2026-12-17T09:00:00.000Z";
-    const gift = (state: "promised" | "given") => ({ ts, role: "service", client: "", player: "kira", kind: "credits", amount: 100, value: 100, source: "quest" as const, state, text: "" });
-    const promised = await s0.addGift(gift("promised"));
-    const given = await s0.addGift(gift("given"));
-    for (const k of ["grant:unsettled:kira:abc", "earned:kira:chronicle:700:0", "reward-choice:700", "chronicle:700", "runof:700", "news:edition"]) await s0.kvSet(k, "{}");
-    await s0.addPayout({ player: "kira", arc: "a", phase: 0, rewards: "[]" }, ts);
-    await s0.addPayout({ player: "kira", arc: "a", phase: 1, rewards: "[]" }, ts);
-    await s0.addPayout({ player: "kira", arc: "a", phase: 2, rewards: "[]" }, ts);
-    const [waiting, claimed, done] = await s0.payouts({ arc: "a" });
-    await s0.markPayoutPaid(claimed!.n, "being paid x1y2", ts);
-    await s0.markPayoutPaid(done!.n, "100 credits paid", ts);
+    const before = await owedBefore(s0);
     await s0.close();
     // as the release before #392 left it: 51 not applied
     const db = new sqlite.DatabaseSync(f);
     db.exec("delete from schema_migration where id = 51");
     db.close();
     const s = await openStore({ file: f });
-    expect((await s.kvPrefix("")).map((r) => r.k).sort()).toEqual(["news:edition", "runof:700"]);
-    expect((await s.gifts({ player: "kira", states: ["promised", "given", "dropped"] })).map((g) => `${g.n} ${g.state}`).sort()).toEqual([`${given} given`, `${promised} dropped`].sort());
-    const after = await s.payouts({ arc: "a" });
-    expect(after.find((p) => p.n === waiting!.n)?.result).toBe("NOT paid: dropped when the store moved to the owed-rewards ledger (#392)");
-    expect(after.find((p) => p.n === claimed!.n)?.result).toBe("NOT paid: dropped when the store moved to the owed-rewards ledger (#392)");
-    expect(after.find((p) => p.n === done!.n)?.result).toBe("100 credits paid");
-    expect(await s.payouts({ arc: "a", pending: true })).toEqual([]);
+    await expectOwedDropped(s, before);
     await s.close();
   }, 30_000);
 

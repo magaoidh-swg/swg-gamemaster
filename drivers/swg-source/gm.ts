@@ -2477,6 +2477,32 @@ export function createGm(given: GmDeps) {
   }
 
   /**
+   * The clock's payment of what characters in the world are owed (#392): a stop between a completion's or a payout's
+   * store step and its payment leaves rows `due` and a choice whose window was never shown, and a character who stays in
+   * the world would wait for their next login. Every minute each character with such a row who is online (whois) is paid
+   * as a login pays them (`earned.pay`, each row claimed once, never sent twice) and offered the window never shown
+   * (`choices.reopen` with `clock`: only a window never shown, one at a time). Never throws.
+   */
+  async function payOnline(signal?: AbortSignal): Promise<number> {
+    let n = 0;
+    try {
+      const owed = await earned.duePlayers();
+      const unshown = await choices.unshown();
+      const who = new Map<string, string>();
+      for (const p of [...owed, ...unshown]) if (!who.has(p.toLowerCase())) who.set(p.toLowerCase(), p);
+      for (const player of who.values()) {
+        const reply = await d.bridge("whois", { player }, signal).catch(() => undefined);
+        if (!(reply?.ok === true && /online=1/.test(reply.text))) continue;
+        n += (await earned.pay(player, {}, signal)).length;
+        n += await choices.reopen(player, "clock", signal);
+      }
+    } catch (e) {
+      console.error(`[swg-gamemaster] what characters in the world are owed could not be paid by the clock: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return n;
+  }
+
+  /**
    * The clock's part of chained quests (#392): a next quest still `due` a minute after its chronicle completed (the
    * process that completed it stopped) is written now; one `starting` for longer than five minutes is not known to have
    * been written, and is recorded failed with nothing sent again. Returns how many moved. Never throws.
@@ -6239,8 +6265,12 @@ export function createGm(given: GmDeps) {
     sweepAsks: verbs.sweepAsks,
     /** The clock's part of a reward with a choice: one not made in time lapses (reward-choice.ts). */
     sweepChoices: () => choices.sweep(),
-    /** The clock's part of what characters are owed (earned.ts, #392): late results read, old ones lapsed. */
-    sweepEarned: async () => (await earned.sweep()) + (await sweepChains()),
+    /**
+     * The clock's part of what characters are owed (earned.ts, #392): late results read, old ones lapsed, the quest after
+     * one started, and what a character in the world is owed paid (a stop before its payment), with a reward's window
+     * never shown offered.
+     */
+    sweepEarned: async () => (await earned.sweep()) + (await sweepChains()) + (await payOnline()),
     syncLogin: verbs.syncLogin,
     /** The login message for the News page, and its switch. */
     loginView: verbs.loginView,

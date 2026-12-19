@@ -10,8 +10,9 @@
  *
  * - due: owed, not paid. Written when it is earned, in the same step as what earned it (gm.ts: a quest's completion, a
  *   payout's reservation); back here when the game confirmed that nothing was given (a full inventory, a character who
- *   logged out, a grant refused before it was sent). Paid at the character's next login, or when a person or an agent
- *   asks (`grant action=pay_owed`). Its promise keeps counting against the budgets.
+ *   logged out, a grant refused before it was sent). Paid at the character's next login, by the clock while they are in
+ *   the world (a stop between the step that earned it and its payment), or when a person or an agent asks
+ *   (`grant action=pay_owed`). Its promise keeps counting against the budgets.
  * - paying: one try, owned by its attempt (its request id and the service process that claimed it). Before the request
  *   goes to the game the attempt is marked sent, in one step that checks the attempt is still this one: a service whose
  *   claim was taken over while it stalled sends nothing. A try not marked sent sent nothing, and is let go once it is
@@ -535,6 +536,16 @@ export function createEarned(d: EarnedDeps) {
           if (next.state === "paid" && next.from.promise !== undefined) await tx.settleGift(next.from.promise, "given", at, next.made);
         },
       );
+    },
+
+    /**
+     * The characters with a reward due (owed, no try under way), by their name as it was earned: the clock pays the ones
+     * in the world (gm.ts `payOnline`), so a stop between a reward's store step and its payment never waits for a login.
+     */
+    async duePlayers(): Promise<string[]> {
+      const who = new Map<string, string>();
+      for (const { e } of await rows()) if (e.state === "due" && !who.has(e.player.toLowerCase())) who.set(e.player.toLowerCase(), e.player);
+      return [...who.values()];
     },
 
     /** The rows of a character (all states), oldest first. */

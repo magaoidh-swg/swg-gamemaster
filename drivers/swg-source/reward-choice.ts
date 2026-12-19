@@ -173,9 +173,10 @@ type Opened = "opened" | "busy" | "not";
 /**
  * Why a window is opened: due (the quest completed), login (the player's login was handled: the game closed every
  * window of an earlier session), spoke (they spoke near one of this server's characters after closing it), freed (a
- * window of this server that held it back ended).
+ * window of this server that held it back ended), clock (the minute's clock found one never shown for a player in the
+ * world: the service stopped between the quest's completion and its window, gm.ts `payOnline`).
  */
-export type Why = "due" | "login" | "spoke" | "freed";
+export type Why = "due" | "login" | "spoke" | "freed" | "clock";
 
 export function createRewardChoices(d: RewardChoiceDeps) {
   const key = (oid: string) => `chronicle:${oid}`;
@@ -283,7 +284,8 @@ export function createRewardChoices(d: RewardChoiceDeps) {
     const opening = rewardChoiceId(oid, n);
     const session = d.sessions?.of(record.player);
     // marked open before it is sent: its answer cannot arrive before the record says so (its end and lease follow the send)
-    const moved = await step(oid, "offer", () => ({ at, shown: n, opening, session, ends: undefined, lease: undefined, pid: undefined, closing: undefined }));
+    // only from where it was read: of two services that offer it at once, one opens it and the other sends nothing
+    const moved = await step(oid, "offer", (was) => ((was.shown ?? 0) === n - 1 && was.state === record.choice?.state ? { at, shown: n, opening, session, ends: undefined, lease: undefined, pid: undefined, closing: undefined } : undefined));
     if (!moved) return "not";
     try {
       const mark = await d.ask(record.player, opening, record.spec.title.slice(0, TITLE_MAX), choiceQuestion(record.spec.title), choose.map((c) => c.label), Date.parse(at) + REWARD_WINDOW_S * 1000, signal);
@@ -360,6 +362,8 @@ export function createRewardChoices(d: RewardChoiceDeps) {
         if (c.state === "open") break;
         if (why === "spoke" && c.at && now - Date.parse(c.at) < REWARD_CHOICE_GAP_MS) continue;
         if (why === "freed" && c.state !== "waiting") continue;
+        // the clock opens only a window never shown: one shown and gone waits for their login or their word
+        if (why === "clock" && (c.state !== "waiting" || c.shown)) continue;
         const opened = await offer(oid, why, signal);
         // one window at a time: the rest wait for it to be answered or closed (freed), or for the next login
         if (opened === "busy") break;
@@ -560,7 +564,7 @@ export function createRewardChoices(d: RewardChoiceDeps) {
      * them ended, so one that waits for it (never opened, or held back) opens now; one they closed waits for their word
      * or login. Nothing while their login is being handled (`loginEnd` offers then). Never throws.
      */
-    async reopen(player: string, why: "login" | "spoke" | "freed", signal?: AbortSignal): Promise<number> {
+    async reopen(player: string, why: "login" | "spoke" | "freed" | "clock", signal?: AbortSignal): Promise<number> {
       if (held(player)) return 0;
       return reopenNow(player, why, signal);
     },
@@ -748,6 +752,19 @@ export function createRewardChoices(d: RewardChoiceDeps) {
         if (record?.choice?.state === "paying" && a?.sent && !paying.has(oid)) out.push(`${a.sent}: ${a.detail ?? "the reward chosen"}, request ${a.id} (result unknown) for the reward chosen of chronicle ${oid}`);
       }
       return out;
+    },
+
+    /**
+     * The players (in lower case) with a choice due whose window was never shown: the clock offers it to the ones in the
+     * world (gm.ts `payOnline`), as a login would. Never throws.
+     */
+    async unshown(): Promise<string[]> {
+      const who = new Set<string>();
+      for (const oid of await rows().catch(() => [] as string[])) {
+        const record = await load(oid).catch(() => undefined);
+        if (record?.choice?.state === "waiting" && !record.choice.shown) who.add(record.player.toLowerCase());
+      }
+      return [...who];
     },
 
     /** A line for each choice this player has not made, for history. */

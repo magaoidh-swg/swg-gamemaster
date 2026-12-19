@@ -12212,6 +12212,21 @@ describe("loot rewards (#392)", () => {
     expect(await asPerson("operator", () => b.server.gm.grant({ action: "pay_owed", player: "kira", reward: "chronicle:700:0", worth: 12_000 }))).toMatch(/^chronicle:700:0: 1 roll [^\n]*: paid/);
     expect(b.rolls()).toHaveLength(1);
     expect(await b.server.gm.playerHistory({ player: "kira" })).not.toContain("OWED REWARDS");
+
+    // the day of the agent that wrote the quest: the character's day has room, the agent's has not
+    const busy: Record<string, unknown> = { lootConsumableValue: 4_000, budgetAgentDay: day };
+    const c = await made(busy);
+    const writer = await c.store.addAgent({ id: "a-00000009", name: "Quartermaster", role: "developer", tokenHash: "9".repeat(64) }, new Date(tick).toISOString());
+    const args = { ...quest, rewards: [loot(1, 30)] };
+    await asCaller({ tool: "chronicle", args, role: "developer", client: "", policy: "none", passed: [], agent: { id: writer.id, name: writer.name } }, () => c.server.gm.chronicle(args));
+    // the quest's promises are the agent's: its day counts them
+    expect(await c.store.giftSum({ agent: writer.id })).toBeGreaterThanOrEqual(ROLL);
+    busy.lootFiles = richer;
+    await c.server.gm.gameEvents([event("complete")]);
+    expect(c.rolls()).toEqual([]);
+    expect(await c.lootGifts()).toEqual([`promised 1 ${ROLL}`]);
+    expect(await c.store.giftSum({ agent: writer.id, states: ["promised", "given"] })).toBeLessThanOrEqual(day);
+    expect(await c.server.gm.playerHistory({ player: "kira" })).toMatch(/chronicle:700:0: [^\n]*waits for a person at 12000 credits' worth: [^\n]*the day of whoever it was promised for\) have no room for the 3,300 more/);
   }, 20000);
 
   it("a pick whose grant's result is not known is not offered again; its late answer, read by the clock, pays it once", async () => {
@@ -12434,6 +12449,144 @@ describe("loot rewards (#392)", () => {
     expect(await store.payouts({ arc: id, pending: true })).toEqual([]);
   }, 30000);
 
+  /** A stop right after the store step under `lock` committed: the step is written, and nothing after it runs. */
+  const stopAfter = (store: Store, lock: (keys: readonly string[]) => boolean) => {
+    const armed = { on: true };
+    const atomically = store.atomically.bind(store);
+    store.atomically = (async (keys, work) => {
+      const out = await atomically(keys, work);
+      if (armed.on && lock(keys)) {
+        armed.on = false;
+        throw new Error("the service stopped");
+      }
+      return out;
+    }) as Store["atomically"];
+    return armed;
+  };
+
+  it("N1: a stop after a completion was written and before it was paid: the clock pays a character in the world once, and opens the window never shown once", async () => {
+    const { server, file, store, calls } = await made();
+    const grants = (c: typeof calls) => c.filter((x) => x.method === "grant" && x.params.kind === "credits");
+    const asks = (c: typeof calls) => c.filter((x) => x.method === "ask" && x.params.action !== "close" && String(x.params.ask ?? "").startsWith("rc-700"));
+    await server.gm.chronicle({ ...quest, rewards: [{ kind: "credits", count: 100 }], choose: [{ label: "A share of the hoard", ...loot(1, 30) }, { label: "Three hundred credits", kind: "credits", count: 300 }] });
+    const armed = stopAfter(store, (keys) => keys.includes("chronicle:700"));
+    await server.gm.gameEvents([event("complete")]);
+    expect(armed.on).toBe(false);
+    // written whole, and nothing paid or shown: the quest ended, its reward owed, its choice waiting and never shown
+    expect(JSON.parse((await store.kvGet("chronicle:700")) ?? "{}")).toMatchObject({ ended: "complete", choice: { state: "waiting", shown: 0 } });
+    expect(await row(store, "chronicle:700:0")).toMatchObject({ state: "due" });
+    expect(grants(calls)).toEqual([]);
+    expect(asks(calls)).toEqual([]);
+    // a new service on the same store, as after a restart; kira stays in the world and never logs in again
+    const again = await boot(file, ["kira"], true, { ...REWARD_GAME });
+    const T0 = tick;
+    try {
+      tick += 60_000;
+      await again.server.gm.sweepEarned();
+      expect(grants(again.calls)).toHaveLength(1);
+      expect(asks(again.calls)).toHaveLength(1);
+      expect(await row(store, "chronicle:700:0")).toMatchObject({ state: "paid" });
+      // the next minutes, on both services: nothing more is paid, and the window is not sent again
+      tick += 60_000;
+      await Promise.all([again.server.gm.sweepEarned(), server.gm.sweepEarned()]);
+      tick += 60_000;
+      await again.server.gm.sweepEarned();
+    } finally {
+      tick = T0;
+    }
+    expect(grants([...calls, ...again.calls])).toHaveLength(1);
+    expect(asks([...calls, ...again.calls])).toHaveLength(1);
+  }, 20000);
+
+  it("N1: a stop after a payout was written as owed and before it was paid: the clock pays a character in the world once", async () => {
+    const { server, file, store, calls } = await made({ budgetArc: 500_000 });
+    const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The Krayt Season", summary: "x", text: "x", data: { phases: [{ title: "The bones", text: "Find them.", count: 1, counts: "bones found", rewards: [{ kind: "credits", count: 2_000 }] }, { title: "After", text: "Quiet." }] } }))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }));
+    await asPerson("operator", () => server.gm.arc({ action: "credit", arc: id, player: "kira", text: "found bones" }));
+    const armed = stopAfter(store, (keys) => keys.some((k) => k.startsWith("payout:")));
+    await server.gm.arc({ action: "count", arc: id, n: 1 });
+    await server.gm.payPending();
+    expect(armed.on).toBe(false);
+    const credits = (c: typeof calls) => c.filter((x) => x.method === "grant" && x.params.kind === "credits");
+    expect(credits(calls)).toEqual([]);
+    expect(await store.payouts({ arc: id, pending: true })).toEqual([]);
+    const again = await boot(file, ["kira"], true, { ...REWARD_GAME, budgetArc: 500_000 });
+    const T0 = tick;
+    try {
+      tick += 60_000;
+      await again.server.gm.sweepEarned();
+      expect(credits(again.calls)).toHaveLength(1);
+      tick += 60_000;
+      await Promise.all([again.server.gm.sweepEarned(), server.gm.sweepEarned()]);
+    } finally {
+      tick = T0;
+    }
+    expect(credits([...calls, ...again.calls])).toHaveLength(1);
+    expect((await store.gifts({ arc: id, states: ["promised", "given", "dropped"] })).map((g) => `${g.state} ${g.value}`)).toEqual(["given 2000"]);
+  }, 20000);
+
+  it("N3: a stale try taken over by another service: the first's sent mark is refused once the second claimed it, and the first sends nothing", async () => {
+    const more: Record<string, unknown> = { lootFailure: FULL };
+    const { server, file, store, calls, lootGifts } = await made(more);
+    await server.gm.chronicle({ ...quest, rewards: [loot(1, 30)] });
+    await server.gm.gameEvents([event("complete")]);
+    expect(await row(store, "chronicle:700:0")).toMatchObject({ state: "due" });
+    delete more.lootFailure;
+    const other = await boot(file, ["kira"], true, { ...REWARD_GAME });
+    const rolls = (c: typeof calls) => c.filter((x) => x.method === "grant" && x.params.kind === "loot");
+    const before = rolls(calls).length;
+    // each service's sent mark of this row waits at a gate: the first's until the second has claimed, the second's until
+    // the first's mark came to what it came to
+    const key = earnedKey("kira", "chronicle:700:0");
+    const swap = store.kvSwap.bind(store);
+    const gates: Array<{ hit: Promise<void>; reached: () => void; open: () => void; opened: Promise<void> }> = [0, 1].map(() => {
+      let reached = () => undefined as void;
+      let open = () => undefined as void;
+      const hit = new Promise<void>((r) => (reached = r));
+      const opened = new Promise<void>((r) => (open = r));
+      return { hit, reached: () => reached(), open: () => open(), opened };
+    });
+    let marks = 0;
+    store.kvSwap = async (k, was, next) => {
+      if (k === key && next && JSON.parse(next).attempt?.sent && marks < 2) {
+        const gate = gates[marks++]!;
+        gate.reached();
+        await gate.opened;
+      }
+      return swap(k, was, next);
+    };
+    const T0 = tick;
+    try {
+      // the first service claims and stalls before its mark
+      const first = asPerson("operator", () => server.gm.grant({ action: "pay_owed", player: "kira" }));
+      await gates[0]!.hit;
+      const stale = await row(store, "chronicle:700:0");
+      expect(stale).toMatchObject({ state: "paying", attempt: { by: expect.any(String) } });
+      expect(stale.attempt.sent).toBeUndefined();
+      // its try goes stale; the second claims it and is about to mark and send
+      tick += 6 * 60_000;
+      const second = asPerson("operator", () => other.server.gm.grant({ action: "pay_owed", player: "kira" }));
+      await gates[1]!.hit;
+      const taken = await row(store, "chronicle:700:0");
+      expect(taken.attempt.id).not.toBe(stale.attempt.id);
+      // the first comes back and tries its mark: refused, it sends nothing
+      gates[0]!.open();
+      await first;
+      expect(rolls(calls)).toHaveLength(before);
+      gates[1]!.open();
+      await second;
+    } finally {
+      tick = T0;
+      store.kvSwap = swap;
+    }
+    // the second's try is the one sent, once, under the row's own request id, and it paid it
+    expect(rolls(calls)).toHaveLength(before);
+    expect(rolls(other.calls)).toEqual([expect.objectContaining({ params: expect.objectContaining({ id: (await row(store, "chronicle:700:0")).attempt.id }) })]);
+    expect(await row(store, "chronicle:700:0")).toMatchObject({ state: "paid" });
+    expect(await lootGifts()).toEqual([`given 1 ${ROLL}`]);
+  }, 20000);
+
   it("S7: the quest after another, written by the service, takes the place of what was reserved for it, and what it can pay above that is budgeted first or it is not written", async () => {
     const CONSUMABLE = "item_consumable_drop_agi_lvl70_01_02";
     const richer = { ...KRAYT_FILES, "loot_items/weapons/ris.tab": `strItemType\ns\n${RIFLE}\n${CONSUMABLE}\n` };
@@ -12551,17 +12704,21 @@ describe("loot rewards (#392)", () => {
 
   it("S12: a reward owed past its days is never paid; it lapses with its promise in one store step", async () => {
     const more: Record<string, unknown> = { lootFailure: FULL };
-    const { server, store, rolls, lootGifts } = await made(more);
+    const online = ["kira"];
+    const { server, store, rolls, lootGifts } = await made(more, online);
     await server.gm.chronicle({ ...quest, rewards: [loot(1, 30)] });
     await server.gm.gameEvents([event("complete")]);
     delete more.lootFailure;
     const key = earnedKey("kira", "chronicle:700:0");
     const r = await row(store, "chronicle:700:0");
     await store.kvSet(key, JSON.stringify({ ...r, since: new Date(tick - 15 * 86_400_000).toISOString() }));
-    // the lapse fails part way (the promise's drop): neither is written
+    // the lapse fails part way (the promise's drop): neither is written. Kira is away, so the clock does not look at
+    // the row a second time to pay it (which would lapse it, the failure spent)
     const armed = failOnce(store, "settleGift", () => true);
     const armedDrop = failOnce(store, "dropPromises", () => true);
+    online.splice(0);
     await server.gm.sweepEarned();
+    online.push("kira");
     expect(armed.on && armedDrop.on).toBe(false);
     expect(await row(store, "chronicle:700:0")).toMatchObject({ state: "due" });
     expect(await lootGifts()).toEqual([`promised 1 ${ROLL}`]);
