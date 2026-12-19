@@ -49,7 +49,8 @@ def asked(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
         # the person's own words are the last text: before them may come what the page shows (#481), as data
         said = next((str(block["text"]) for block in reversed(blocks) if "text" in block), "")
         if message.get("role") == "user" and said.strip():
-            text, results = said.strip(), []
+            text = said.partition("\n\nPage record of the person's proposal decisions:")[0].strip()
+            results = []
         results += [block["toolResult"] for block in blocks if "toolResult" in block]
     return text, results
 
@@ -241,7 +242,7 @@ def called(messages: list[dict[str, Any]]) -> dict[str, str]:
 KINDS = ("setting", "theme", "event", "cast", "place", "story", "arc")
 
 
-def page_step(text: str, results: list[dict[str, Any]], names: dict[str, str], tools: set[str]) -> Any:
+def page_step(text: str, results: list[dict[str, Any]], names: dict[str, str], tools: dict[str, set[str]]) -> Any:
     """A move of the panel's (#481): the page's own tools, before or instead of a form's. None: not this one."""
     done = [names.get(str(result.get("toolUseId")), "") for result in results]
     lower = text.lower()
@@ -261,11 +262,11 @@ def page_step(text: str, results: list[dict[str, Any]], names: dict[str, str], t
         if "fill_form" in done:
             return "I proposed the note. Press Use to fill the draft."
         return ("fill_form", {"note": text.split(":", 1)[1].strip()[:2000]})
-    if lower.startswith("name:") and "fill_form" in tools:
+    if lower.startswith("name:") and "name" in tools.get("fill_form", set()):
         if "fill_form" in done:
             return "I proposed the name. Press Use to fill the draft."
         return ("fill_form", {"name": text.split(":", 1)[1].strip()})
-    if lower.startswith("dates:") and "fill_form" in tools:
+    if lower.startswith("dates:") and "not_before" in tools.get("fill_form", set()):
         if "fill_form" in done:
             return "I proposed the dates together. Press Use to fill the draft."
         dates = [date.strip() for date in text.split(":", 1)[1].split(",")]
@@ -423,7 +424,7 @@ class ScriptedModel(Model):
         system = str((args[1] if len(args) > 1 else kwargs.get("system_prompt")) or "")
         names = called(messages)
         tools = {str(spec["name"]): properties(spec) for spec in specs}
-        moved = page_step(text, results, names, set(tools)) if suggest is None else None
+        moved = page_step(text, results, names, tools) if suggest is None else None
         step = (
             seen_step(system, messages, specs)
             if WHAT_DO_YOU_SEE in text.lower()

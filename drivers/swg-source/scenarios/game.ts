@@ -4,7 +4,7 @@
  * (`dist/swg-source-mcp.mjs`, its own process). Nothing here talks to a real game. Every name is made up.
  *
  * It answers as the bridge's protocol says (docs/design/gm-bridge-protocol.md), as far as a scenario needs:
- * hello (bridge 1, eval on), ping, whois, the async player verbs with a result event (inspect, situation,
+ * hello (bridge 10 final, as `helloTen` of the tests answers it), ping, whois, the async player verbs with a result event (inspect, situation,
  * inventory, quest, chronicle, grant, act and the rest), tell, the planets' maps and the place check through
  * eval, and the lookups in the game's tables. The made-up game of the tests (`drivers/swg-source/story.test.ts`)
  * is the fuller one; this one keeps only what an agent's turn touches, and what each scenario says of its
@@ -13,6 +13,7 @@
 import type { ExecReply, FakeContainer } from "../../../packages/docker-engine/fake-docker.js";
 import { answerQuestRead, fakeQuestFiles } from "../quest-items.fixture.js";
 import { LOG_FILES_SH } from "../../../packages/core/game-log.js";
+import { helloTen } from "../hello.fixture.js";
 
 /** One character of the made-up game, as a scenario sets it. */
 export interface Character {
@@ -60,8 +61,6 @@ export interface MadeUpGame {
 
 /** The planets that run, and the number of each one's process. */
 const ZONES: Record<string, string> = { tatooine: "13", naboo: "10", corellia: "11" };
-/** The verbs of bridge 1 (`hello`). */
-const BRIDGE_ONE = ["act", "actor", "ask", "badge", "broadcast", "chronicle", "collection", "destroy", "eval", "faction", "grant", "hello", "inspect", "inventory", "lots", "map", "motd", "narrate", "news", "objvar", "ping", "prop", "qatool", "quest", "resource", "scene", "situation", "spawn", "tell", "wake", "waypoint", "whois", "world"];
 /** The places on each planet's map: category, sub, x, z, name. */
 const MAPS: Record<string, string[]> = {
   tatooine: ["cantina||3468|-4855|Mos Eisley", "starport||3600|-4780|Mos Eisley", "bank||3499|-4944|Mos Eisley", "cantina||-1271|-3590|Bestine"],
@@ -122,7 +121,7 @@ export function madeUpGame(state: GameState): MadeUpGame {
   function bridge(target: string, method: string, p: Record<string, string>): string {
     calls.push({ method, params: p });
     if (method === "ping") return `OK ${p.id} pong`;
-    if (method === "hello") return `OK ${p.id} protocol=2 bridge=1 verbs=${BRIDGE_ONE.join(",")} eval=1 scene=tatooine`;
+    if (method === "hello") return helloTen(p.id);
     if (method === "whois") return `OK ${p.id} oid=${who(p.player) ? 1 : 0} online=${who(p.player) ? 1 : 0}`;
     if (method === "tell") {
       told.push(`${p.from} -> ${p.to}: ${p.text}`);

@@ -1,6 +1,6 @@
 [project]
 name = "swg-gamemaster-studio"
-version = "0.58.0"
+version = "0.59.0"
 description = "The studio service of swg-gamemaster: a chat with an authoring agent that drafts content for a Star Wars Galaxies server."
 requires-python = ">=3.15"
 license = "MIT"
