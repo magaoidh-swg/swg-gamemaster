@@ -66,7 +66,7 @@ A bridge 10 game beside a service that does not hold the lease writes no events 
 placement. When the bridge changed, neither side goes out alone
 ([the protocol's versions](../docs/design/gm-bridge-protocol.md#6-versions)).
 
-Service 0.59.0 speaks GM bridge 10 in its final form only (`hello` answers `askEnds=1 gcwPending=1
+Services 0.59.0 and 0.60.0 speak GM bridge 10 in its final form only (`hello` answers `askEnds=1 gcwPending=1
 leaseOpens=1`) and refuses a game on an older bridge: it wants the published
 [GM bridge 10](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-10). A service
 before 0.59.0 speaks the published
