@@ -558,6 +558,27 @@ export function createRewardChoices(d: RewardChoiceDeps) {
       return n;
     },
 
+    /**
+     * The game confirmed a close of this opening that this service did not send (#596): the choice waits again, its window
+     * recorded as closed in the game by someone unknown, and opens at the next login or word. Never throws.
+     */
+    async closedInGame(ask: string): Promise<boolean> {
+      const oid = REWARD_CHOICE_ID.exec(ask)?.[1];
+      if (!oid) return false;
+      try {
+        const record = await load(oid);
+        if (!record || record.choice?.state !== "open" || record.choice.opening !== ask) return false;
+        return await oneAtATime(record.player, async () => {
+          if (!(await step(oid, "unoffer", (was) => (was.opening === ask ? { closing: undefined } : undefined)))) return false;
+          await d.log(record.story, `"${record.spec.title}": the window to choose its reward ended without a pick (${WINDOW_END_WORDS.unknown}). It opens again at ${record.player}'s next login, or when they speak near one of this server's characters`);
+          return true;
+        });
+      } catch (e) {
+        console.error(`[swg-gamemaster] a close of the reward window ${ask} in the game was not recorded: ${says(e)}`);
+        return false;
+      }
+    },
+
     /** A line for each choice this player has not made, for history. */
     async pending(player: string): Promise<string[]> {
       const out: string[] = [];

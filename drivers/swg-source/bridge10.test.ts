@@ -12,7 +12,7 @@ import { addParams, createInterests, holdsAlready, type InterestNotice, noticeKe
 import { createLease, HANDBACK_REFUSAL, LEASE_GATED, LEASE_LAPSED, LEASE_RENEW_MS, LEASE_TTL_S, leaseConfirmed, leaseLine, leaseRefused, NOT_LEASED, NOT_LEASED_INTEREST, NOT_LEASED_PLACED, parseLeaseReply, RECOVER_GAP_MS, saysNotLeased } from "./lease.ts";
 import type { GameServerRow } from "./parse.ts";
 import { gracefulStop } from "./stop.ts";
-import { closeCertain, noLeaseSentence, saysNoLeaseWindow, Sessions, WINDOW_SECONDS_MAX, windowGone, windowSeconds } from "./windows.ts";
+import { closeCertain, closedAsk, noLeaseSentence, saysNoLeaseWindow, SentCloses, Sessions, WINDOW_END_WORDS, WINDOW_SECONDS_MAX, windowGone, windowSeconds } from "./windows.ts";
 
 const HELLO_10 =
   "protocol=2 bridge=10 verbs=act,actor,ask,chronicle,effect,eval,grant,handback,hello,interest,lease,narrate,place eval=0 scene=tatooine scripted=refuse builder=0 builderCredits=0 lease=1 leaseLeft=840 interestCap=8 reserved=gm:1,support:1 chroniclePerform=1 lootGrant=1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0 askEnds=1 gcwPending=1 leaseOpens=1";
@@ -673,6 +673,21 @@ describe("the lease token windows are opened under (askEnds; windows.ts)", () =>
     expect(windowSeconds(now + 400, now)).toBe(1);
     expect(windowSeconds(now, now)).toBe(0);
     expect(windowSeconds(now - 1000, now)).toBe(0);
+  });
+
+  it("reads the question a confirmed close names, and keeps the ids of the closes this service sent (#596)", () => {
+    expect(closedAsk("closed ask=qa-1 page=700001,700002")).toBe("qa-1");
+    expect(closedAsk("closed ask=rc-700-2 page=5")).toBe("rc-700-2");
+    expect(closedAsk("no window ask=qa-1")).toBeUndefined();
+    expect(closedAsk("asked qa-1 (yesno); the answer is an \"answer\" event")).toBeUndefined();
+    expect(closedAsk(undefined)).toBeUndefined();
+    const sent = new SentCloses(2);
+    sent.add("a");
+    sent.add("b");
+    expect([sent.has("a"), sent.has("b"), sent.has(undefined)]).toEqual([true, true, false]);
+    sent.add("c");
+    expect([sent.has("a"), sent.has("c")]).toEqual([false, true]);
+    expect(WINDOW_END_WORDS.unknown).toBe("closed in the game; the service does not know by whom");
   });
 
   it("takes a close as certain only when the game confirmed it, and knows the game's refusal for want of a lease", () => {

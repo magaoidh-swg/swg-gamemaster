@@ -1021,7 +1021,9 @@ export function createStoryRunner(d: StoryRunDeps) {
         const run = await load(id);
         const ask = run?.staged?.ask;
         if (!run || run.state !== "running" || !ask || ask.id !== opening || ask.state !== "open" || !still(ask, run)) return;
-        await d.askClose?.(run.player, ask.id);
+        // no close after a handback clean (it closed the window and took the observer that would answer a close away), nor
+        // for a close the game already confirmed (#596)
+        if (how !== "clean" && how !== "unknown") await d.askClose?.(run.player, ask.id);
         ask.state = "closed";
         ask.endedBy = how;
         await save(run);
@@ -1052,6 +1054,19 @@ export function createStoryRunner(d: StoryRunDeps) {
       if (await endWindow(id, ask.id, how, gone)) n += 1;
     }
     return n;
+  }
+
+  /** The game confirmed a close of this opening that this service did not send (#596): its window ends as closed by someone unknown. Never throws. */
+  async function closedInGame(opening: string): Promise<boolean> {
+    try {
+      for (const id of await active()) {
+        const ask = (await load(id))?.staged?.ask;
+        if (ask?.state === "open" && ask.id === opening) return endWindow(id, opening, "unknown", (now) => now.id === opening);
+      }
+    } catch (e) {
+      console.error(`[swg-gamemaster] a close of the story window ${opening} in the game was not recorded: ${says(e)}`);
+    }
+    return false;
   }
 
   /** The windows the game closed by itself (their time, the lease they were opened under): each ends as windowsGone says. Never throws. */
@@ -1566,6 +1581,9 @@ export function createStoryRunner(d: StoryRunDeps) {
 
     /** Every open window of this player's runs opened before `at` ended: a handback clean closed it (a login is heard in onEvents). */
     windowsGone,
+
+    /** A confirmed close of one opening that this service did not send (#596). */
+    closedInGame,
 
     /** Zones came up, went away or were started again (packages/core/zones.ts): the steps on them wait, or are set up. Never throws. */
     async onZones(changes: readonly ZoneChange[]): Promise<void> {
