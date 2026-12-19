@@ -919,7 +919,10 @@ def test_draft_proposal_schemas_are_bound_to_their_routes(route, kind, entry, va
     if kind == "name":
         assert props["name"]["maxLength"] == 40
         assert offered(["fill_form"], PageState(route="/tells"), form)
-    for elsewhere in {"/agents", "/tickets/:id", "/roadmap/:id", "/rules", "/settings"} - {route}:
+    routes = {"/agents", "/tickets/:id", "/roadmap/:id", "/rules", "/settings"}
+    if kind == "agent_tools":
+        routes.add("/tells")
+    for elsewhere in routes - {route}:
         with pytest.raises(FormToolRefused, match=re.escape(f"{kind}: not a form the page {elsewhere} holds")):
             offered(["fill_form"], PageState(route=elsewhere), form)
 

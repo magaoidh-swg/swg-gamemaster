@@ -21,7 +21,8 @@ import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { choiceButton, grouped, looserLine, loosens, profileLines, rulesSource, type RuleLine, type RulesView } from "@/lib/rules";
 import { ActionsOff } from "@/pages/operate";
-import { AgentToolsSection } from "@/pages/rules-tools";
+import { AgentToolsSection, useAgentTools } from "@/pages/rules-tools";
+import { canProposeToolRestore } from "@/lib/agent-tools";
 import { PageFormLines, usePageForm } from "@/components/page-form";
 import { rulesForm } from "@/lib/plain-forms";
 
@@ -36,10 +37,13 @@ function useSave(onSaved: (v: RulesView) => void) {
       const v = await again((password) => api.saveRuleset({ ...change, ...(password ? { password } : {}) }));
       onSaved(v);
       toast.success(v.line ? `${v.line[0]?.toUpperCase()}${v.line.slice(1)}.` : "Saved.");
+      return true;
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   };
   return { save, busy };
 }
@@ -184,6 +188,7 @@ export function RulesPage() {
   const [saved, setSaved] = useState<RulesView>();
   useEffect(() => setSaved(undefined), [loaded.data]);
   const { save, busy } = useSave(setSaved);
+  const tools = useAgentTools((saved ?? loaded.data)?.ruleset);
   return (
     <Page title="Rules" hint="What this server allows, for everyone.">
       <Loading of={loaded}>
@@ -192,7 +197,7 @@ export function RulesPage() {
           return (
             <>
               {v.actions ? null : <ActionsOff />}
-              <RulesWriter v={v} save={save} />
+              <RulesWriter v={v} save={save} on={v.actions && !canProposeToolRestore(tools.view, tools.open)} />
               <Section title="Profile">
                 <Choice v={saved ?? first} onSaved={setSaved} />
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -225,7 +230,7 @@ export function RulesPage() {
                   </Card>
                 </Section>
               ))}
-              <AgentToolsSection profile={v.ruleset} />
+              <AgentToolsSection {...tools} />
               <TestList />
             </>
           );
@@ -240,17 +245,20 @@ export function RulesPage() {
  * proposal waits under the page until the person presses Use, which is the same save as choosing it here: a change that
  * loosens the server asks for the password again.
  */
-function RulesWriter({ v, save }: { v: RulesView; save: (change: Change) => Promise<void> }) {
+function RulesWriter({ v, save, on }: { v: RulesView; save: (change: Change) => Promise<boolean>; on: boolean }) {
   const form = rulesForm(v);
   // what the page shows is what is saved: every change here is saved as it is made
   const values = { profile: v.ruleset, ...Object.fromEntries(v.switches.map((s) => [s.id, s.value])) };
   const writer = usePageForm(form, values, () => undefined, {
     saved: values,
     // each of the Rules' proposals is one field's: the profile, or one switch
-    use: (taken) => {
-      for (const [field, value] of Object.entries(taken)) void save(field === "profile" ? { ruleset: value } : { switches: { [field]: value } });
+    use: async (taken) => {
+      const change = Object.entries(taken)[0];
+      if (!change) return false;
+      const [field, value] = change;
+      return save(field === "profile" ? { ruleset: value } : { switches: { [field]: value } });
     },
-    on: v.actions,
+    on,
   });
   return <PageFormLines form={form} writer={writer} />;
 }

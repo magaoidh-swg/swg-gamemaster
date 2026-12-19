@@ -4,11 +4,11 @@
 // very declarations the pages use: a change that could loosen the server is a proposal on every one of them.
 // No React and only lib imports, so it is tested as it is.
 import { ACCESS, ACCESS_WORDS, LIMIT_WORDS, tellNameProblem } from "./names";
-import type { AgentTool } from "./agent-tools";
+import { restorableTools, type AgentTool } from "./agent-tools";
 import type { PlainField, PlainForm, PlainGroup } from "./page-form";
 import { datesProblem } from "./roadmap";
 import { loosens, type RulesView } from "./rules";
-import { teamTitle } from "./team";
+import { agentNamed, teamTitle } from "./team";
 import { CLOSED_AS } from "./tickets";
 
 /** How wide each choice of who may use a name is: a wider one loosens the server. */
@@ -295,10 +295,9 @@ export function rulesForm(v: Pick<RulesView, "ruleset" | "rulesets" | "switches"
 
 /** Restore a tool from the open agent's Rules list. A human Use follows the same path as the checkbox. */
 export function restoreToolForm(agent: string, tools: readonly AgentTool[]): PlainForm {
-  const choices = tools.filter((tool) => !tool.on && !tool.locked)
-    .map((tool) => ({ value: tool.name, label: tool.label ?? tool.name }));
-  const unavailable = choices.length
-    ? `Choose a tool that is switched off for this agent: ${choices.map((choice) => choice.value).join(", ")}`
+  const ids = restorableTools(tools).map((tool) => tool.name);
+  const unavailable = ids.length
+    ? `Choose a tool that is switched off for this agent: ${ids.join(", ")}`
     : "This agent has no tools that can be switched back on here";
   return {
     kind: "agent_tools",
@@ -309,9 +308,9 @@ export function restoreToolForm(agent: string, tools: readonly AgentTool[]): Pla
       label: "Tool to switch back on",
       type: "text",
       max: 40,
-      choices,
-      shown: { off: "Switched off" },
-      problem: (name) => choices.some((choice) => choice.value === name) ? undefined : unavailable,
+      readAs: ids.length ? `Disabled tools that can be switched back on: ${ids.join(", ")}` : unavailable,
+      proposalText: (tool) => `Switch ${tool} back on for ${agentNamed(agent)}`,
+      problem: (name) => ids.includes(name) ? undefined : unavailable,
     }],
   };
 }

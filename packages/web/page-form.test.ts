@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { dismissProposal, fill, fillAnswer, fillTool, freshMarks, marked, NO_MARKS, readBack, refusal, setsDirectly, shownFields, staleWords, takeProposal, undoSet, type FormMarks, type PlainForm } from "../../apps/web/src/lib/page-form.ts";
 import { agentsForm, agentsOf, datesForm, jobField, nameForm, restoreToolForm, rulesForm, settingsForm, settingsOf, ticketForm, type AgentsRead, type SettingsRead } from "../../apps/web/src/lib/plain-forms.ts";
 import { PAGES } from "../../apps/web/src/lib/page-context.ts";
+import { canProposeToolRestore, type AgentToolsView } from "../../apps/web/src/lib/agent-tools.ts";
 
 const NAME_SAVED = { access: "staff", characters: "", on: "on", greeting: "", seconds: "", calls: "", tokens: "", perDay: "", dayTokens: "", eventsPerDay: "", cost: "", dayCost: "500", keepTurns: "", summariseAfter: "", idleHours: "", keepDays: "" };
 const DATES = datesForm("the-raids");
@@ -128,6 +129,17 @@ describe("fill_form: the three drafts", () => {
     expect(taken.marks.dropped.dates).toBe(staleWords("Arc dates"));
   });
 
+  it("shows and takes the same cleaned proposal, with spaces and textarea line breaks preserved", () => {
+    const form = ticketForm("12", true);
+    const note = "First  line\n\nSecond line\twith a tab";
+    const filled = fill(form, {}, {}, { note: "First  l\u200bine\r\n\r\n\u202eSecond\u2069 line\twith a tab\ufeff" });
+    const marks = marked(NO_MARKS, form, {}, {}, filled);
+    expect(marks.proposals.note?.values).toEqual({ note });
+    expect(takeProposal(marks, form, {}, {}, "note").use).toEqual({ note });
+    expect(fill(nameForm(), {}, {}, { name: "Trail\u200bguide" })).toMatchObject({ ok: true, proposed: { name: "Trailguide" } });
+    expect(fill(form, {}, {}, { note: "x".repeat(2001) })).toEqual({ ok: false, problems: ["Note is at most 2000 characters"] });
+  });
+
   it("checks a proposed tell name like a typed one, and keeps saved names immutable", () => {
     expect(fill(nameForm(), {}, {}, { name: "Two Words" })).toMatchObject({ ok: false });
     expect(fill(nameForm("Support"), {}, {}, { name: "Trailguide" })).toMatchObject({ ok: false });
@@ -136,16 +148,34 @@ describe("fill_form: the three drafts", () => {
   it("proposes restoring only a disabled tool of the open agent, and checks it again at Use", () => {
     const off = { name: "catalog", on: false, about: "", group: "read" };
     const on = { name: "inspect", on: true, about: "", group: "read" };
-    const form = restoreToolForm("support", [off, on]);
+    const tools = [off, on, { ...off, name: "locked", locked: "Required" }, { ...off, name: "all_*" }, { ...off, name: "grant" }];
+    const form = restoreToolForm("support", tools);
     const now = { tool: "off" };
-    expect(fill(form, now, now, { tool: "inspect" }).ok).toBe(false);
-    expect(fill(form, now, now, { tool: "send" }).ok).toBe(false);
+    const read = "Disabled tools that can be switched back on: catalog, grant";
+    expect(shownFields(form, now)).toEqual({ tool: read });
+    expect(readBack(form, now)).toEqual([`- tool: ${read}`]);
+    expect(form.fields[0]?.proposalText?.("grant")).toBe("Switch grant back on for Support");
+    for (const tool of ["inspect", "send", "locked", "*", "all_*"]) {
+      expect(fill(form, now, now, { tool }).ok).toBe(false);
+    }
     const filled = fill(form, now, now, { tool: "catalog" });
     expect(filled).toEqual({ ok: true, values: now, set: [], proposed: { tool: "catalog" } });
     const marks = marked(NO_MARKS, form, now, now, filled);
     expect(takeProposal(dismissProposal(marks, "tool"), form, now, now, "tool").use).toBeUndefined();
     expect(takeProposal(marks, form, now, now, "tool").use).toEqual({ tool: "catalog" });
     expect(takeProposal(marks, restoreToolForm("support", [{ ...off, on: true }]), now, now, "tool").use).toBeUndefined();
+  });
+
+  it("lends the tool form only for an open, editable list with a restorable tool", () => {
+    const tool = { name: "catalog", on: false, about: "", group: "read" };
+    const agent = { mode: "support", title: "Support", total: 1, off: 1, tools: [tool] };
+    const view: AgentToolsView = { actions: true, open: false, held: true, profile: "Custom", kept: 1, groups: [], agents: [agent] };
+    expect(canProposeToolRestore(view, "support")).toBe(true);
+    expect(canProposeToolRestore(view, undefined)).toBe(false);
+    expect(canProposeToolRestore(view, "staff")).toBe(false);
+    expect(canProposeToolRestore({ ...view, actions: false }, "support")).toBe(false);
+    expect(canProposeToolRestore({ ...view, held: false }, "support")).toBe(false);
+    expect(canProposeToolRestore({ ...view, agents: [{ ...agent, tools: [{ ...tool, locked: "Required" }] }] }, "support")).toBe(false);
   });
 });
 
