@@ -1160,8 +1160,8 @@ export interface BudgetGiftAmounts {
 export interface BudgetLeft extends BudgetGiftAmounts {
   budget: number;
   left: number;
-  /** An arc: what one character who takes part in every phase is paid. */
-  cost?: number;
+  /** An arc: what one character who takes part in every phase is paid; null while a loot table's worth cannot be read (#392). */
+  cost?: number | null;
   /** An arc: false while the ruleset's reward caps and budgets are off, and this budget stops no payout. */
   capped?: boolean;
 }

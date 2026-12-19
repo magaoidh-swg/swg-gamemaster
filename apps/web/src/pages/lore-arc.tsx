@@ -558,8 +558,10 @@ function RewardsEditor({ at, phase, rewards, table, held, onChange }: { at: stri
 /** Whether to write rewards at all, and what the arc's budget does: said once, for all the phases. */
 function RewardRules({ phases, budget, caps }: { phases: readonly ArcPhase[]; budget: number | undefined; caps: Caps }) {
   const loot = useLootWorth(phases.flatMap((p) => p.rewards ?? []));
+  // unknown until every loot table's worth is read (#392): one phase that cannot be priced makes the total unknown
+  const each = phases.map((p) => creditsWorth(p.rewards ?? [], TOKENS, loot));
   const line = budgetLine(
-    phases.reduce((sum, p) => sum + creditsWorth(p.rewards ?? [], TOKENS, loot), 0),
+    each.some((v) => v === undefined) ? undefined : each.reduce<number>((sum, v) => sum + (v ?? 0), 0),
     budget,
     caps.held,
   );

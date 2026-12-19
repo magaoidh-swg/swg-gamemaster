@@ -11,7 +11,7 @@ import { CONTENT_ID, type ArcRun, type Content, type Store } from "./store.js";
 import { checkWorld, worldText, type WorldSpec } from "./world.js";
 import { check, RESOURCE_DAYS_MAX, sentence, WAR_SHARE_MIN, WAR_SIDES, warNow, type Condition, type Facts } from "./conditions.js";
 import { phaseAt, type PartPath } from "./located.js";
-import { LEVEL_MAX, LOOT_REWARD_COUNT_MAX, LOOT_REWARD_NAME } from "./budget.js";
+import { LEVEL_MAX, LOOT_REWARD_COUNT_MAX, LOOT_REWARD_NAME, rewardFieldProblem } from "./budget.js";
 
 /** A phase's `until` (and a theme's): a fact of the game. A resource type is gone or has N days left, or a side holds a war region (packages/core/conditions.ts). */
 export type UntilCondition = Extract<Condition, { kind: "resource" | "war" }>;
@@ -206,13 +206,17 @@ function checkRewards(value: unknown, n: number): ArcReward[] {
     const what = `phase ${n} reward ${i + 1}`;
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ArcProblem(`${what}: an object with kind, and name or count`);
     const r = raw as Record<string, unknown>;
+    // a field a reward does not take (an allow list, a typo) is refused, never kept unread (#392)
+    const extra = rewardFieldProblem(r, what);
+    if (extra) throw new ArcProblem(extra);
     if (typeof r.kind !== "string" || !(ARC_REWARD_KINDS as readonly string[]).includes(r.kind)) throw new ArcProblem(`${what} kind must be one of ${ARC_REWARD_KINDS.join(", ")}`);
     const kind = r.kind as ArcReward["kind"];
-    const count = typeof r.count === "string" && /^[0-9]+$/.test(r.count.trim()) ? Number(r.count) : r.count;
-    if (count !== undefined && count !== null && (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > ARC_REWARD_COUNT_MAX)) throw new ArcProblem(`${what} count: a whole number of 1 or more`);
+    // a level where it does not belong is said first: it is the one field only one kind takes (#392)
     const level = typeof r.level === "string" && /^[0-9]+$/.test(r.level.trim()) ? Number(r.level) : r.level;
     const hasLevel = level !== undefined && level !== null && level !== "";
     if (hasLevel && kind !== "loot") throw new ArcProblem(`${what} level: only a loot reward has a level (the level its table is rolled at)`);
+    const count = typeof r.count === "string" && /^[0-9]+$/.test(r.count.trim()) ? Number(r.count) : r.count;
+    if (count !== undefined && count !== null && (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > ARC_REWARD_COUNT_MAX)) throw new ArcProblem(`${what} count: a whole number of 1 or more`);
     if (kind === "loot") {
       // rolls of one of the game's reviewed loot tables (#392): which tables, and what a roll is worth, the driver checks
       if (typeof r.name !== "string" || !LOOT_REWARD_NAME.test(r.name.trim())) throw new ArcProblem(`${what} name: a reviewed loot table, table or table:column (catalog kind=loot), such as creature/krayt_dragon_high`);

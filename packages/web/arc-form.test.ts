@@ -516,8 +516,10 @@ describe("what a phase pays, across the levels", () => {
     const loot = [...rewards, { kind: "loot", name: "creature/krayt_dragon_high", count: 2 }];
     const worth = { "creature/krayt_dragon_high": 8_700 };
     expect(creditsWorth(loot, tokens, worth)).toBe(arcCost([{ rewards: loot }], new Map(Object.entries(worth))));
-    // not read yet: counted at nothing here, said when it is read
-    expect(creditsWorth(loot, tokens)).toBe(500 + 201 + 2000 + 100 + 300);
+    // not read yet: the total is not known, and no number is shown until every table's worth is read
+    expect(creditsWorth(loot, tokens)).toBeUndefined();
+    expect(budgetLine(undefined, 500_000, true)).toEqual({ text: expect.stringMatching(/is not known until every loot table's worth is read from the game\. The arc cannot be approved before then\.$/), over: false });
+    expect(arcBudgetHint(null, 500_000, true)).toMatch(/^What its phases pay one character is not known now/);
   });
 
   it("says under a loot reward what a roll counts as, once its table is read (#392)", () => {

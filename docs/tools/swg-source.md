@@ -243,7 +243,7 @@ Examples:
 Give a character something, like the blue frog or QA tool would. Kinds:
 - static_item: name from master_item.tab (catalog kind=item); count = how many (default 1).
 - template: name = an object template path, object/tangible/…/x.iff (catalog kind=template); count = how many.
-- loot: roll count times on a reviewed table (catalog kind=loot). The roll limits are 30 for woolamander, 34 for peko peko albatross, 38 for gurk king and 50 for each Krayt table. Requires a bridge that reports lootGrant=1. level is 1 to 90 and defaults to the character's level, or 1 when unknown.
+- loot: roll count times on a reviewed table (catalog kind=loot). The roll limits are 30 for woolamander, 34 for peko peko albatross, 38 for gurk king and 50 for each Krayt table. Requires a bridge that reports lootGrant=1. level is 1 to 90 and defaults to the character's level, or 1 when unknown. While the reward caps are held, a level above the character's own, or any level when theirs cannot be read, is refused.
 - credits: count = the amount (to the bank). name not used.
 - skill: name = skill name (catalog kind=skill).
 - xp: name = the xp type (catalog kind=xp); count = the amount.
@@ -252,6 +252,7 @@ Give a character something, like the blue frog or QA tool would. Kinds:
 - frog: a blue frog (character builder terminal) in the inventory. name not used.
 An item or template must pass catalog kind=fit use=give, including quest and arc rewards. The service reads its files on demand and refuses what is still unknown. The developer's mode can give working objects and the blue frog.
 An identical grant waits while its result is unknown. Read history for its request id, or repeat the call to settle a late result. The developer's mode can use action=clear_unsettled with player and request to read the inventory and clear the claim without sending a grant.
+A reward a character earned (a chronicle's, an arc's or an event's) that the game could not give (a full inventory, offline) stays owed and is paid at their next login; history lists it under OWED REWARDS. action=pay_owed with player (and reward, one owed reward's id) pays it now: one whose last result is not known is read first and never sent twice, and one held because its loot became worth more than was reserved waits for a person.
 Guards: at most 100 objects per call. More than 5 objects, or more than 10000 credits, waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Tell the player a person is being asked. A change to a character in config protectedCharacters waits for a person's approval, but for what it asked for itself in game: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands.
 Rewards are small and fit the character's level. This server holds every gift to the reward table (in credits, three destroy missions' top pay at that level; in experience, what one of the game's tier 3 quests pays: level 10: 2,130 credits and 2,684 xp; level 30: 8,427 credits and 11,842 xp; level 50: 17,607 credits and 32,137 xp; level 90: 30,579 credits and 142,005 xp) and to budgets counted in credits' worth (credits as they are, 10 xp = 1, an object = 1,000, a skill = 5,000, a buff = 100, a loot roll = the most its table can make, as catalog kind=loot says): 100,000 for one character in a day, 300,000 for all you give in a day. Above the table or over a budget, the call waits for a person's approval and the reason says the numbers. history player=<name> shows what a character was given and what is left of their day. Never split a gift to get under a limit: the day's total is what counts.
 A crate of a resource (a template under object/resource_container/) is refused for every mode but the developer's, and no approval changes that: the game master does not add resources to the economy.
@@ -263,15 +264,17 @@ Examples:
 - "I checked an unsettled grant. Read the inventory and clear its claim." → {"player":"kira","action":"clear_unsettled","request":"request-123"}
 - "Give kira a DLT-20 rifle." → {"player":"kira","kind":"static_item","name":"weapon_rifle_02_01"}
 - "Give kira 2,000 credits for the delivery." → {"player":"kira","kind":"credits","count":2000}
-- "Roll two rewards from a reviewed Krayt table at level 80." → {"player":"kira","kind":"loot","name":"creature/krayt_dragon_high","count":2,"level":80}
+- "Roll two rewards from a reviewed Krayt table for kira, who is level 80." → {"player":"kira","kind":"loot","name":"creature/krayt_dragon_high","count":2,"level":80}
+- "kira's inventory has room now: pay the quest reward she is still owed." → {"player":"kira","action":"pay_owed","reward":"chronicle:700:0"}
 - "Give kira the blue frog." → {"player":"kira","kind":"frog"}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
-| `action` | `give` / `clear_unsettled` |  | Give (the default) or, in the developer's mode, clear an unsettled grant after reading the player's inventory. |
+| `action` | `give` / `pay_owed` / `clear_unsettled` |  | Give (the default); pay_owed: pay what the character earned and is still owed; or, in the developer's mode, clear an unsettled grant after reading the player's inventory. |
 | `request` | string |  | clear_unsettled: the request id in history under Unsettled grants. |
+| `reward` | string |  | pay_owed: one owed reward's id from history (OWED REWARDS), such as chronicle:700:0. Left out: everything the character is owed. |
 | `kind` | `static_item` / `template` / `loot` / `credits` / `skill` / `xp` / `buff` / `badge` / `frog` |  | give: what to give (required). |
 | `name` | string |  | static_item: the item (catalog kind=item). template: an object template path (catalog kind=template). loot: a reviewed loot table (catalog kind=loot). skill: the skill (catalog kind=skill). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). badge: the badge's collection slot. Not used for credits and frog. |
 | `count` | integer |  | How many objects or loot rolls, or the amount for credits and xp. |

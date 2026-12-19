@@ -13,7 +13,7 @@
 // This file is the part that knows no game: what a plan may say, how it reads, and which names in
 // it must exist in a game. A driver checks those names and runs the plan
 // (drivers/swg-source/storyrun.ts).
-import { aboveTable, LEVEL_MAX, LOOT_REWARD_COUNT_MAX, LOOT_REWARD_NAME, lootNames, lootRewardText, rewardGifts, rewardTable, type GiftOption, type LootWorth } from "./budget.js";
+import { aboveTable, LEVEL_MAX, LOOT_REWARD_COUNT_MAX, LOOT_REWARD_NAME, lootNames, lootRewardText, rewardGifts, rewardItems, rewardTable, type GiftOption, type LootWorth } from "./budget.js";
 import { WORLD_CAST } from "./world.js";
 import { answerAt, textsOf, type Located, type PartPath } from "./located.js";
 
@@ -587,8 +587,9 @@ export const planLootNames = (plan: Plan): string[] => [...new Set(everyQuest(pl
 
 /** Above the table: what a quest or a branch pays, each reward it lets the player choose taken with its rewards. */
 function paysAbove(what: string, pays: { rewards: PlanReward[]; choose?: PlanPick[] }, limit: ReturnType<typeof rewardTable>): string[] {
-  if (!pays.choose?.length) return aboveTable(what, "a character", rewardGifts(pays.rewards), limit);
-  return pays.choose.flatMap((p) => aboveTable(`${what} with the reward "${p.label}"`, "a character", rewardGifts([...pays.rewards, p]), limit));
+  // the table judges credits and experience only: no loot table's worth is read for it
+  if (!pays.choose?.length) return aboveTable(what, "a character", rewardItems(pays.rewards), limit);
+  return pays.choose.flatMap((p) => aboveTable(`${what} with the reward "${p.label}"`, "a character", rewardItems([...pays.rewards, p]), limit));
 }
 
 /**

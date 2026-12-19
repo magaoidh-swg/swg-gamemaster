@@ -432,7 +432,8 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
       heal: "request", revive: "request", warp: "request", clearbuffs: "request", revoke_skills: "request", kill: "request", freeze: "request", unfreeze: "request", invulnerable: "request", vulnerable: "request",
     },
   },
-  grant: { arg: "action", values: { give: "request", clear_unsettled: "others" }, absent: "request" },
+  // pay_owed pays what a quest or an arc this service wrote earned the character it names (#392): its own story work, no request
+  grant: { arg: "action", values: { give: "request", pay_owed: "story", clear_unsettled: "others" }, absent: "request" },
   spawn: "request",
   collection: { arg: "action", values: { status: "read", slot: "read", add: "request" } },
   badge: { arg: "action", values: { has: "read", grant: "request", revoke: "request" } },
@@ -493,7 +494,8 @@ const promisesReward = (args: Record<string, unknown>): boolean =>
  * kill: not a gift here, but counted in the budgets like one (payout.ts).
  */
 export function gives(tool: string, args: Record<string, unknown>): boolean | "earned" {
-  if (tool === "grant") return args.action !== "clear_unsettled";
+  // pay_owed pays only what the character earned and was promised when it was earned (#392): no new gift
+  if (tool === "grant") return args.action !== "clear_unsettled" && args.action !== "pay_owed";
   if ((tool === "spawn" || tool === "scene" || tool === "world") && args.loot === "stock") return true;
   // a direct advance may complete the last task, and the game pays the quest's experience and its rewards (#543)
   if (tool === "chronicle" && args.action === "advance") return true;

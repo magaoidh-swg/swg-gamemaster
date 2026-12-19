@@ -119,8 +119,8 @@ import {
 } from "./eval.js";
 import { Refusal } from "./parse.js";
 import { asCaller, asService, callerNow, isService, NeedsApproval, needsApproval, needsAPerson, needsPerson, ownRequest, type Approvals, type Caller } from "../../packages/core/approvals.js";
-import { DEVELOPER_NAME, ruleNamed, type CallFacts } from "../../packages/core/roles.js";
-import { arcBudgetLine, arcCost, arcLootNames, creditValue, dayStart, fmt, left, LEVEL_MAX, lootNames, lootRewardText, mostValuable, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem, type LootWorth } from "../../packages/core/budget.js";
+import { DEVELOPER_NAME, OPERATOR_ROLE, ruleNamed, type CallFacts } from "../../packages/core/roles.js";
+import { arcBudgetLine, arcCost, arcLootNames, creditValue, dayStart, fmt, left, LEVEL_MAX, lootNames, lootRewardText, mostValuable, payoutAt, rewardFieldProblem, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem, type LootWorth } from "../../packages/core/budget.js";
 import type { GameEvent, Gift, StoryStart } from "../../packages/core/store.js";
 import { createStoryRunner, questTasks, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET, stagesFight, stepCompletes, type Placed } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
@@ -140,6 +140,7 @@ import { reasonQuestion, reportOf } from "../../packages/core/report.js";
 import { createVoice, unsaidWhy, type AskVoice } from "./voice.js";
 import { createLookup } from "./lookup.js";
 import { createLoot, LOOT_COUNT_MAX, LOOT_NAME, LOOT_TABLES, lootCountMax, lootDelivery } from "./loot.js";
+import { createEarned, paidWords, type Delivery, type Earned } from "./earned.js";
 import { createNames, guardNames } from "./names.js";
 import { distinct, phaseRefs, rewardRefs, worldRefs, type NameRef } from "../../packages/core/names.js";
 import { distinctLocated, located, phaseAt, planNameAt, planPayersAt, planStepsAt, textsOf, type Located, type PartPath, type PlanNameKind } from "../../packages/core/located.js";
@@ -473,6 +474,12 @@ const chooseGifts = (choose: readonly ChronicleChoice[] | undefined, worth?: Loo
 
 const rewardText = (r: ChronicleReward) => (r.kind === "credits" ? `${r.count} credits` : r.kind === "xp" ? `${r.count} ${r.name} xp` : r.kind === "loot" ? lootRewardText(r) : `${r.kind === "buff" ? "buff " : ""}${r.name}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
 
+/**
+ * A payout claimed this long ago and never finished: the service stopped between the claim and writing each reward as
+ * owed (#392). It is taken up again; what was written of it is found by its key.
+ */
+const PAYOUT_CLAIM_STALE_MS = 10 * 60_000;
+
 /** A reward as `grant` takes it: a loot reward's level goes with it (#392). */
 const grantOf = (player: string, r: ChronicleReward): Record<string, unknown> => ({ player, kind: r.kind, name: r.name, count: r.count, ...(r.kind === "loot" && r.level !== undefined ? { level: r.level } : {}) });
 
@@ -629,64 +636,72 @@ export function createGm(given: GmDeps) {
   });
   /**
    * What one roll of each of these loot tables can be worth at most (#392): the bound `grant kind=loot` reserves, read by
-   * the same check (loot.ts). A loot reward of a quest, a story or an arc counts at it times its rolls, in the reward
-   * table's place in the budgets and in what a start reserves. A table outside the reviewed catalog, or one that cannot be
-   * checked now, refuses: nothing is counted at less than the game can pay. A table checked is kept a few minutes.
+   * the same check (loot.ts) every time, never kept: what a start, an approval, a reservation or a payout counts is what
+   * the grant would count now. A loot reward of a quest, a story or an arc counts at it times its rolls. A table outside
+   * the reviewed catalog, or one that cannot be checked now, refuses: nothing is counted at less than the game can pay,
+   * and nothing is decided on a guess.
    */
-  const lootWorthKept = new Map<string, { worth: number; at: number }>();
-  const LOOT_WORTH_KEEP_MS = 5 * 60_000;
   async function lootWorth(tables: readonly string[], signal?: AbortSignal): Promise<Map<string, number>> {
     const out = new Map<string, number>();
-    const nowMs = d.now?.() ?? Date.parse(d.iso());
     for (const name of new Set(tables)) {
-      const kept = lootWorthKept.get(name);
-      if (kept && nowMs - kept.at < LOOT_WORTH_KEEP_MS) {
-        out.set(name, kept.worth);
-        continue;
-      }
       const checked = await loot.check(name, signal);
       if (!("bound" in checked)) throw new Refusal(`the loot reward ${name} cannot be paid: ${checked.why} (catalog kind=loot lists the reviewed tables)`);
-      lootWorthKept.set(name, { worth: checked.bound.worth, at: nowMs });
       out.set(name, checked.bound.worth);
     }
     return out;
   }
   const arcLootWorth = (phases: ReadonlyArray<{ rewards?: ReadonlyArray<{ kind: string; name?: string }> }>, signal?: AbortSignal) => lootWorth(arcLootNames(phases), signal);
 
-  /** A loot reward is paid by grant kind=loot, which needs a bridge that reports lootGrant=1 (#392): refused when it does not. */
-  async function lootRewardsPayable(signal?: AbortSignal): Promise<void> {
-    const info = await verbs.bridgeInfo(signal);
-    if (!info?.lootGrant || !hasVerb(info, "grant")) {
-      const installed = info ? `the game runs ${bridgeName(info)}` : "the installed bridge could not be read";
-      throw new Refusal(`a loot reward is paid by grant kind=loot, which needs a game bridge that reports lootGrant=1 (${installed}). Nothing was written.`, 4);
-    }
+  /** One loot reward as the check reads it: its table, rolls and level, the parts that hold it, and its path in words. */
+  interface LootRewardAt {
+    name: string;
+    count: number;
+    level?: number;
+    at: PartPath[];
+    /** Where it is, in words, for a sentence that has no parts (a chronicle's: "quest 2 of the chain: reward 1"). */
+    what?: string;
   }
 
   /**
-   * What is wrong with the loot rewards of a story or an arc as the game is now (#392), each with the parts that hold the
-   * table: a reviewed table that the catalog's check refuses (an item it may roll cannot be given, a table that cannot be
-   * read), more rolls than one grant answers, and a game bridge that cannot roll at all. A name outside the reviewed list
-   * is the name check's (names.ts). A bridge that cannot be read is not judged here: the payout says so.
+   * What is wrong with loot rewards as the game is now (#392): the ONE check every place runs before anything is written
+   * (a chronicle's rewards, choices and chained quests; a story's quests and branches; an arc's phases), with the same
+   * refusals the grant makes. A reviewed table the catalog's check refuses (an item it may roll cannot be given, a table
+   * that cannot be read); more rolls than the table's own answer holds (`lootCountMax`: its cap, and what fits at the
+   * level it is rolled at, the reward's or the highest a character's can be); a level above the recipient's while the
+   * reward caps are held, when the recipient is known (`recipient`); a game bridge that cannot roll. A name outside the
+   * reviewed list is the name check's (names.ts). `bridge`: a bridge that cannot be read is a problem too (a chronicle is
+   * written now); otherwise it is not judged here, and the payout says so.
    */
-  async function lootRewardProblems(rewards: ReadonlyArray<{ name: string; count: number; level?: number; at: PartPath[] }>, signal?: AbortSignal): Promise<Located[]> {
+  async function lootRewardProblems(rewards: readonly LootRewardAt[], signal?: AbortSignal, o: { bridge?: boolean; recipient?: { player: string; level: number | undefined } } = {}): Promise<Located[]> {
     const problems: Located[] = [];
     const reviewed = rewards.filter((r) => (LOOT_TABLES as readonly string[]).includes(r.name));
     if (!reviewed.length) return problems;
+    const said = (r: LootRewardAt, text: string) => (r.what ? `${r.what}: ${text}` : text);
     for (const name of new Set(reviewed.map((r) => r.name))) {
       const at = reviewed.filter((r) => r.name === name);
       const checked = await loot.check(name, signal);
       if (!("bound" in checked)) {
-        problems.push(located(`the loot reward ${name} cannot be paid: ${checked.why}`, at.flatMap((r) => r.at)));
+        for (const r of at) problems.push(located(said(r, `the loot reward ${name} cannot be paid: ${checked.why}`), r.at));
         continue;
       }
       for (const r of at) {
         // the longest answer: the level the reward names, or the highest a character's level can be
         const max = lootCountMax(name, r.level ?? LEVEL_MAX, Object.keys(checked.bound.outcomes));
-        if (r.count > max) problems.push(located(`the loot reward ${name} asks for ${r.count} rolls, and at most ${max} rolls of it fit in one answer of the game`, r.at));
+        if (r.count > max) problems.push(located(said(r, `the loot reward ${name} asks for ${r.count} rolls, and at most ${max} rolls of it fit in one answer of the game`), r.at));
+      }
+    }
+    // the level rule of the grant (lootLevelRule): a level above the recipient's, while the reward caps are held
+    if (o.recipient?.level !== undefined && (await capsNow())) {
+      const own = o.recipient.level;
+      for (const r of reviewed) {
+        if (r.level !== undefined && r.level > own) problems.push(located(said(r, `the loot reward ${r.name} is rolled at level ${r.level}, above ${o.recipient.player}'s level (${own}): while the reward caps are held, a loot roll is never above the character's own level. Leave level out to roll at theirs`), r.at));
       }
     }
     const info = await verbs.bridgeInfo(signal).catch(() => undefined);
-    if (info && (!info.lootGrant || !hasVerb(info, "grant"))) problems.push(located(`a loot reward is paid by grant kind=loot, which needs a game bridge that reports lootGrant=1 (the game runs ${bridgeName(info)})`, reviewed.flatMap((r) => r.at)));
+    if (info ? !info.lootGrant || !hasVerb(info, "grant") : o.bridge) {
+      const installed = info ? `the game runs ${bridgeName(info)}` : "the installed bridge could not be read";
+      problems.push(located(`a loot reward is paid by grant kind=loot, which needs a game bridge that reports lootGrant=1 (${installed})`, reviewed.flatMap((r) => r.at)));
+    }
     return problems;
   }
 
@@ -1602,20 +1617,23 @@ export function createGm(given: GmDeps) {
   }
 
   /** A chronicle's rewards, checked by the grant rules they will be paid under. */
-  function chronicleRewards(value: unknown, where: string, capped: boolean): ChronicleReward[] {
+  function chronicleRewards(value: unknown, where: string, capped: boolean, more: readonly string[] = []): ChronicleReward[] {
     if (value === undefined || value === null) return [];
     if (!Array.isArray(value) || value.length > CHRONICLE_REWARDS_MAX) throw new Refusal(`${where}rewards: a list of up to ${CHRONICLE_REWARDS_MAX} rewards, each {kind, name, count}`);
     return value.map((raw, i) => {
       const n = `${where}reward ${i + 1}`;
       if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Refusal(`${n}: an object with kind, and name or count`);
       const r = raw as Record<string, unknown>;
+      // a field a reward does not take (an allow list, a typo) is refused, never kept unread (#392)
+      const extra = rewardFieldProblem(r, n, more);
+      if (extra) throw new Refusal(extra);
       const kind = oneOf(r.kind, CHRONICLE_REWARD_KINDS, `${n} kind`);
+      if (kind !== "loot" && r.level !== undefined && r.level !== null) throw new Refusal(`${n} level: only a loot reward has a level (the level its table is rolled at)`);
       if (kind === "credits") {
         const count = wholeIn(r.count, `${n} count (the number of credits)`, 1, 2_000_000_000);
         if (capped && count > s.creditsCap) needsPerson(`${n} pays ${count} credits, which is above the cap of ${s.creditsCap}`);
         return { kind, count };
       }
-      if (kind !== "loot" && r.level !== undefined && r.level !== null) throw new Refusal(`${n} level: only a loot reward has a level (the level its table is rolled at)`);
       if (kind === "loot") {
         // rolls of a reviewed loot table (#392): the same name, count and level as grant kind=loot; the table is checked,
         // and its worth read, when the quest is written (lootWorth)
@@ -1646,6 +1664,8 @@ export function createGm(given: GmDeps) {
       const n = `${where}choose ${i + 1}`;
       if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Refusal(`${n}: an object with label, kind, and name or count`);
       const { label: rawLabel, ...reward } = raw as Record<string, unknown>;
+      const extra = rewardFieldProblem(raw as Record<string, unknown>, n, ["label"]);
+      if (extra) throw new Refusal(extra);
       const label = oneLine(rawLabel, `${n} label (the line the player picks in the window)`, ASK_CHOICE_MAX);
       if (label.includes("|")) throw new Refusal(`${n} label: it cannot hold the character | (the game separates the answers with it)`);
       if (labels.has(label.toLowerCase())) throw new Refusal(`${n} label: "${label}" is there twice`);
@@ -1823,14 +1843,55 @@ export function createGm(given: GmDeps) {
   }
 
   const grantPrefix = (player: string) => `${UNSETTLED_GRANT_PREFIX}${player.toLowerCase()}:`;
-  const grantKey = (player: string, item: GiftItem) => `${grantPrefix(player)}${item.kind}:${item.name ?? ""}:${item.amount}`;
+  /**
+   * The claim of a grant (#392). An earned reward's is keyed by where the reward comes from (`earned:<origin>`,
+   * earned.ts), so two identical rewards of two quests are two claims and a late answer settles only its own. A call's
+   * is keyed by what it gives, so an identical call while a result is unknown is not sent again.
+   */
+  const grantKey = (player: string, item: Pick<GiftItem, "kind" | "name" | "amount">, origin?: string) => (origin ? `${grantPrefix(player)}earned:${origin}` : `${grantPrefix(player)}${item.kind}:${item.name ?? ""}:${item.amount}`);
   const activeGrants = new Set<string>();
-  async function settleGrantGift(store: Store, was: UnsettledGrant, made: number, value?: number, text?: string): Promise<void> {
+  /**
+   * Settle the promise of a claim with what the game made. `retried`: nothing was given and the reward is paid later, so
+   * an earned reward's own promise (`keep`) still holds and keeps counting (#392); any other promise is dropped.
+   */
+  async function settleGrantGift(store: Store, was: UnsettledGrant, made: number, value?: number, text?: string, retried = false): Promise<void> {
     const promise = was.promise ?? (await store.gifts({ ref: `grant:${was.id}`, states: ["promised"], limit: 1 }))[0]?.n;
     if (promise === undefined) return;
+    if (made <= 0 && retried && was.keep) return;
     const { item } = was;
     await store.settleGift(promise, made > 0 ? "given" : "dropped", d.iso(),
       made > 0 && (value !== undefined || made !== item.amount) ? { amount: made, value: value ?? creditValue(item.kind, made, item.name), text } : undefined);
+  }
+
+  /** A grant's outcome for the ledger (earned.ts): nothing made is nothing given; fewer than asked is part of it. */
+  function deliveryFrom(made: number, of: number, partial: boolean, lines: readonly string[], note?: string): Delivery {
+    const text = lines.join("\n");
+    if (made <= 0) return { status: "none", text: [lines.find((l) => l.startsWith("result:")) ?? lines[0] ?? "nothing was given", ...lines].join("\n") };
+    if (partial) return { status: "partly", text, made, of, ...(note ? { note } : {}) };
+    return { status: "delivered", text, ...(note ? { note } : {}) };
+  }
+
+  /**
+   * Where a claim ends once the game answered (#392): forgotten; or, for an earned reward the game gave, kept as settled
+   * until the reward's own row says so (earned.ts), so a stop between the two never sends it again. A result that is
+   * not known keeps the claim as it is.
+   */
+  async function closeClaim(store: Store, key: string, raw: string, was: UnsettledGrant, delivery: Delivery): Promise<void> {
+    if (delivery.status === "uncertain" || delivery.status === "held") return;
+    if (was.origin && (delivery.status === "delivered" || delivery.status === "partly")) {
+      const settled: NonNullable<UnsettledGrant["settled"]> = { status: delivery.status, text: delivery.text.slice(0, 2000), ...(delivery.status === "partly" ? { made: delivery.made, of: delivery.of } : {}), ...(delivery.note ? { note: delivery.note } : {}) };
+      await store.kvSwap(key, raw, JSON.stringify({ ...was, settled }));
+      return;
+    }
+    await store.kvSwap(key, raw, undefined);
+  }
+
+  /** An earned reward's claim that is settled is let go once the reward's own row says so (earned.ts `forget`). */
+  async function forgetClaim(player: string, origin: string): Promise<void> {
+    const store = await stories();
+    const key = grantKey(player, { kind: "", amount: 0 }, origin);
+    const raw = await store.kvGet(key);
+    if (raw && (JSON.parse(raw) as UnsettledGrant).settled) await store.kvSwap(key, raw, undefined);
   }
 
   const unsettledNote = (id: string) => `not yet recorded as given: counted against the budgets until its result is read. The same grant is not sent again while its result is unknown (request ${id})`;
@@ -1839,46 +1900,76 @@ export function createGm(given: GmDeps) {
     return (await d.waitResult(id, 0, signal).catch(() => undefined)) ?? (await d.findResult(id, signal).catch(() => undefined));
   }
 
-  /** Read a late answer without sending another grant. Keep the claim when the game still cannot say. */
-  async function settleUnsent(store: Store, key: string, raw: string, player: string, signal?: AbortSignal): Promise<string> {
-    const was = JSON.parse(raw) as UnsettledGrant;
-    if (activeGrants.has(was.id)) throw new Refusal(`not sent again: the same grant (${was.detail}) is already in progress as request ${was.id}`);
-    activeGrants.add(was.id);
-    try {
-      const ev = await grantResult(was.id, signal);
-      if (!ev) throw new Refusal(`not sent again: the same grant (${was.detail}) was claimed at ${was.t} as request ${was.id}, and its result has not arrived. Sending it again could give it twice. Call again to read a late result, or ask the developer to review and clear the claim`);
-      return await finishLateGrant(store, { k: key, v: raw }, was, player, ev, signal);
-    } finally {
-      activeGrants.delete(was.id);
+  /**
+   * What became of an earlier try under this claim, read by its request id and never sent again (#392). Undefined: no
+   * try stands, so one may be sent: none was claimed, or the one claimed was never sent (the service stopped before it
+   * went), which is released here. Settled: what the game said. Still in flight, or sent with no result yet: uncertain.
+   */
+  async function earlierTry(store: Store, key: string, player: string, signal?: AbortSignal): Promise<Delivery | undefined> {
+    for (let i = 0; i < 8; i++) {
+      const raw = await store.kvGet(key);
+      if (raw === undefined) return undefined;
+      const was = JSON.parse(raw) as UnsettledGrant;
+      if (was.settled) {
+        const s = was.settled;
+        return s.status === "partly" ? { status: "partly", text: `not sent again: request ${was.id} was paid already. ${s.text}`, made: s.made ?? 0, of: s.of ?? was.item.amount, ...(s.note ? { note: s.note } : {}) } : { status: "delivered", text: `not sent again: request ${was.id} was paid already. ${s.text}`, ...(s.note ? { note: s.note } : {}) };
+      }
+      if (activeGrants.has(was.id)) return { status: "uncertain", text: `not sent again: the same grant (${was.detail}) is already in progress as request ${was.id}`, request: was.id };
+      if (!was.sent) {
+        // claimed and never sent: nothing reached the game, and the claim is let go
+        await settleGrantGift(store, was, 0, undefined, undefined, true);
+        if (await store.kvSwap(key, raw, undefined)) return undefined;
+        continue;
+      }
+      activeGrants.add(was.id);
+      try {
+        const ev = await grantResult(was.id, signal);
+        if (!ev) return { status: "uncertain", text: `not sent again: the same grant (${was.detail}) was claimed at ${was.t} as request ${was.id}, and its result has not arrived. Sending it again could give it twice. Call again to read a late result, or ask the developer to review and clear the claim`, request: was.id };
+        return (await finishLateGrant(store, { k: key, v: raw }, was, player, ev, signal)).delivery;
+      } finally {
+        activeGrants.delete(was.id);
+      }
     }
+    throw new Refusal("the grant's claim kept changing while it was read, so nothing was sent");
   }
 
-  async function finishLateGrant(store: Store, row: { k: string; v: string }, was: UnsettledGrant, player: string, ev: AgentEvent, signal?: AbortSignal): Promise<string> {
+  async function finishLateGrant(store: Store, row: { k: string; v: string }, was: UnsettledGrant, player: string, ev: AgentEvent, signal?: AbortSignal): Promise<{ text: string; delivery: Delivery }> {
     if (was.loot) {
-      const lines = await settleLoot(store, row.k, row.v, was, player, ev, signal);
-      return [`not sent again: request ${was.id} has a result: ${formatEvent(ev)}`, ...lines].join("\n");
+      const settled = await settleLoot(store, row.k, row.v, was, player, ev, signal);
+      const text = [`not sent again: request ${was.id} has a result: ${formatEvent(ev)}`, ...settled.lines].join("\n");
+      return { text, delivery: { ...settled.delivery, text } };
     }
     const delivery = deliveryOf(was.item.amount, ev.ok !== false, ev.detail, ev.objects);
     const made = delivery.made ?? was.item.amount;
-    await settleGrantGift(store, was, made);
-    await store.kvSwap(row.k, row.v, undefined);
+    await settleGrantGift(store, was, made, undefined, undefined, true);
     const lines = [`not sent again: this grant (${was.detail}) was claimed at ${was.t} as request ${was.id}, and its result has arrived since: ${formatEvent(ev)}`];
     lines.push(made > 0 ? `recorded as given: ${made} of ${was.item.amount}` : "the game gave nothing, and nothing is recorded as given");
     const partial = deliveryLine(delivery, `${was.item.kind} ${was.item.name ?? ""}`.trim(), player);
     if (partial) lines.push(partial);
     if (ev.ok !== false && ev.objects?.length) lines.push(await inventoryReadBack(player, ev.objects, signal));
-    return lines.join("\n");
+    const out = deliveryFrom(made, was.item.amount, delivery.state === "partial", lines);
+    await closeClaim(store, row.k, row.v, was, out);
+    return { text: lines.join("\n"), delivery: out };
   }
 
-  async function settleLoot(store: Store, key: string, raw: string, was: UnsettledGrant, player: string, ev: AgentEvent, signal?: AbortSignal): Promise<string[]> {
+  /**
+   * A loot roll's result: the drops recorded, the claim closed. An explicit pre-roll refusal gave nothing (a full
+   * inventory): `none`, and an earned reward is paid later. A roll the game made is paid, even one whose rolls all came
+   * up empty: it is never rolled again. A result that cannot be checked keeps the claim: `uncertain`.
+   */
+  async function settleLoot(store: Store, key: string, raw: string, was: UnsettledGrant, player: string, ev: AgentEvent, signal?: AbortSignal, note?: string): Promise<{ lines: string[]; delivery: Delivery }> {
     const delivery = lootDelivery(was.item.name!, was.item.amount, was.loot!, ev.ok, ev.detail, ev.objects);
-    if (!delivery) return [`the game did not return a checked list of the objects made. ${unsettledNote(was.id)}`];
+    if (!delivery) {
+      const line = `the game did not return a checked list of the objects made. ${unsettledNote(was.id)}`;
+      return { lines: [line], delivery: { status: "uncertain", text: line, request: was.id, read: true } };
+    }
     const { drops, value } = delivery;
     const made = drops.length;
+    const refused = ev.ok === false;
     const missing = drops.filter((drop) => drop.id === "0").length;
     const notFindable = missing ? `${missing} of ${made} drop(s) were made but could not be found after stacking.` : "";
     const text = [ev.detail, notFindable].filter(Boolean).join(" ");
-    await settleGrantGift(store, was, made, value, text);
+    await settleGrantGift(store, was, made, value, text, refused);
     const entry = journal.find((entry) => entry.id === was.id);
     if (entry) {
       entry.loot = { drops };
@@ -1887,20 +1978,273 @@ export function createGm(given: GmDeps) {
       if (!made) entry.undoable = false;
       save();
     }
-    await store.kvSwap(key, raw, undefined);
     const lines = [made ? `recorded as given: ${made} of ${was.item.amount}, worth ${fmt(value)} credits` : "the game gave nothing, and nothing is recorded as given"];
     if (notFindable) lines.push(notFindable);
     const ids = [...new Set(drops.map((drop) => drop.id).filter((id) => id !== "0"))];
     if (ids.length) lines.push(await inventoryReadBack(player, ids, signal, "reported"));
-    return lines;
+    const out: Delivery = refused ? { status: "none", text: [ev.detail ?? "the game refused the roll", ...lines].join("\n") } : { status: "delivered", text: lines.join("\n"), ...(note ? { note } : {}) };
+    await closeClaim(store, key, raw, was, out);
+    return { lines, delivery: out };
   }
+
+  /** An earned reward's part in its grant (earned.ts): its origin, its own promise and what that counts as, and whether a person decided it. */
+  interface Owed {
+    origin: string;
+    /** The promise that holds it against the budgets; a rise of its loot is reserved on it. */
+    promise?: number;
+    /** What that promise counts as, in credits' worth. */
+    reserved?: number;
+    /** A person decided this one (a held reward released): a rise is reserved whatever the budgets say. */
+    approved?: boolean;
+  }
+
+  /** A payment that waits for a person, never sent (#392): its loot can make more than was reserved, and the budgets have no room. */
+  class HeldPayment extends Refusal {}
+
+  /**
+   * The level a loot roll is made at (#392), one rule for the direct grant and every reward. Without a level: the
+   * character's own (level 1 when it cannot be read). With one, while the ruleset's reward caps are held (`caps`, as the
+   * reward table holds credits and experience): never above the character's own level. A grant by hand, or a reward
+   * written for a known character, above it is refused (lootRewardProblems refuses the reward when it is written); an
+   * earned reward whose character was not known when it was written (a story's, an arc's) is rolled at the character's
+   * own level when it is paid, and the payout says so (`note`). With the caps off, the level is as written.
+   */
+  async function lootLevelRule(player: string, asked: number | undefined, own: number | undefined, earned: boolean): Promise<{ level: number; note?: string }> {
+    const theirs = wholeIn(own, "loot level", 1, LEVEL_MAX, 1);
+    if (asked === undefined) return { level: theirs };
+    if (!(await capsNow())) return { level: asked };
+    if (own !== undefined && asked <= own) return { level: asked };
+    const why = own === undefined ? `${player}'s level could not be read` : `it is above ${player}'s level (${own})`;
+    if (!earned) throw new Refusal(`level ${asked}: ${why}, and while the reward caps are held a loot roll is never above the character's own level. Leave level out to roll at theirs`);
+    return { level: theirs, note: `rolled at level ${theirs}${own === undefined ? " (level 1: the level could not be read)" : `, ${player}'s own`}: the reward's level ${asked} is not paid while the reward caps are held, since ${why}` };
+  }
+
+  /**
+   * A loot table that can make more now than was reserved for an earned reward when it was written (#392): the rise is
+   * reserved on the reward's own promise, in one store step under the budgets' locks, when the character's day and the
+   * arc's budget have room for it (and at once while the caps are off, or when a person decided it). Otherwise nothing
+   * is sent and it is held for a person: never paid above what the budgets allow by itself.
+   */
+  async function raiseReserved(store: Store, player: string, owed: Owed, value: number, arc: string | undefined, table: string): Promise<void> {
+    const now = d.iso();
+    const held = (await capsNow()) && !owed.approved;
+    const limits = held ? { player: { name: player, since: dayStart(Date.parse(now)), most: budgets.characterDay }, ...(arc ? { arc: { id: arc, most: budgets.arc } } : {}) } : {};
+    if (await store.raisePromise(owed.promise as number, value, limits, now)) return;
+    throw new HeldPayment(`the loot table ${table} can make up to ${fmt(value)} credits' worth now, ${fmt(owed.reserved ?? 0)} was reserved for it when it was written, and ${held ? `the budgets (${player}'s day${arc ? `, the arc ${arc}` : ""}) have no room for the ${fmt(value - (owed.reserved ?? 0))} more` : "its promise is not held any more"}`);
+  }
+
+  /**
+   * What a character earned and is owed (earned.ts, #392): paid through `grantNow` by its origin, as the service. A
+   * refusal before anything was sent is a confirmed `none` (it is tried again later); a held one waits for a person.
+   */
+  const earned = createEarned({
+    store: () => stories(),
+    iso: () => d.iso(),
+    pay: async (e, approved, signal) => {
+      try {
+        const out = await asService(() => grantNow(grantOf(e.player, e.reward), signal, e.from, { origin: e.origin, ...(e.from.promise !== undefined ? { promise: e.from.promise } : {}), ...(e.reserved !== undefined ? { reserved: e.reserved } : {}), approved }));
+        return out.delivery;
+      } catch (err) {
+        if (err instanceof HeldPayment) return { status: "held", text: err.message };
+        return { status: "none", text: err instanceof Error ? err.message : String(err) };
+      }
+    },
+    reconcile: async (e, signal) => {
+      try {
+        return await earlierTry(await stories(), grantKey(e.player, { kind: "", amount: 0 }, e.origin), e.player, signal);
+      } catch {
+        return undefined;
+      }
+    },
+    forget: (e) => forgetClaim(e.player, e.origin),
+    log: async (e, text) => {
+      if (e.from.story) await logToStory(e.from.story, "chronicle", text);
+      else if (e.from.source === "arc" && e.from.arc) await (await stories()).addArcLog(e.from.arc, "payout", text, d.iso());
+    },
+    park: async (e, reason) => {
+      await parkStoryStart?.({ tool: "grant", args: { action: "pay_owed", player: e.player, reward: e.origin }, role: OPERATOR_ROLE, client: "service" }, `paying ${e.player} ${e.text}: ${reason}`);
+    },
+  });
+
+  /**
+   * grant action=pay_owed (#392): pay what this character earned and is still owed now (history lists it under OWED
+   * REWARDS), or the one `reward` names. One the game gave nothing for is tried again; one whose last result is not
+   * known has it read first and is never sent twice. One held for a person goes on only with a person behind it.
+   */
+  async function payOwed(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+    const player = playerArg(p.player);
+    const one = p.reward === undefined || p.reward === null || p.reward === "" ? undefined : nameArg(p.reward, /^(?:chronicle|payout):[0-9]{1,30}:[0-9]{1,2}$/, "reward: an owed reward's id from history (OWED REWARDS), such as chronicle:700:0");
+    const open = (await earned.list(player)).filter((e) => (one ? e.origin === one : true) && (e.state === "due" || e.state === "paying" || e.state === "held"));
+    if (!open.length) return one ? `${player} is owed nothing as ${one}: it was paid, it lapsed, or it is not theirs` : `${player} is owed nothing now`;
+    const held = open.filter((e) => e.state === "held");
+    // a held one was over what was reserved for it: paying it is a person's decision, and an agent's call waits for one
+    if (held.length) needsPerson(`paying ${player} what waits for a person: ${held.map((e) => `${e.text} (${e.held ?? "held"})`).join("; ")}`);
+    const paid = await earned.pay(player, { origins: open.map((e) => e.origin), approved: held.length > 0, log: true }, signal);
+    const lines = paid.map((x) => `${x.earned.origin}: ${x.earned.text}: ${paidWords(x.delivery)}`);
+    const busy = open.filter((e) => !paid.some((x) => x.earned.origin === e.origin));
+    for (const e of busy) lines.push(`${e.origin}: ${e.text}: being paid now, not sent again`);
+    return lines.join("\n");
+  }
+
+  /**
+   * The grant itself, with what the game said typed (#392): `api.grant` answers its text. `owed`: an earned reward's
+   * (earned.ts), whose claim is keyed by its origin, whose earlier try is read before anything is sent, whose promise is
+   * its own (kept when nothing was given), and whose loot is held to what was reserved for it. Throws what is refused
+   * before anything is sent; once sent, never throws: a result not known is `uncertain`.
+   */
+  async function grantNow(p: Record<string, unknown>, signal?: AbortSignal, from?: GiftFrom, owed?: Owed): Promise<{ text: string; delivery: Delivery }> {
+      const player = playerArg(p.player);
+      if (p.action !== undefined && p.action !== "give") throw new Refusal("action: give, pay_owed or clear_unsettled");
+      const kind = p.kind;
+      if (typeof kind !== "string" || !(GRANT_KINDS as readonly string[]).includes(kind)) {
+        throw new Refusal(`kind must be one of ${GRANT_KINDS.join(", ")}`);
+      }
+      const k = kind as GrantKind;
+      let name: string | undefined;
+      if (k === "badge") {
+        name = nameArg(p.name, SLOT_NAME, "kind=badge needs name: the badge's collection slot name (letters, digits, _), such as bdg_community_live_event; find it with find under datatables/collection");
+        if (p.count !== undefined && p.count !== null && p.count !== "" && Number(p.count) !== 1) throw new Refusal("kind=badge: a badge is held once, so count is 1 or left out");
+      } else if (k === "loot") {
+        name = nameArg(p.name, LOOT_NAME, "loot name: table or table:column from catalog kind=loot");
+      } else if (k !== "frog" && k !== "credits") {
+        if (typeof p.name !== "string" || !ITEM_NAME.test(p.name.trim())) {
+          throw new Refusal(`kind=${k} needs name: ${k === "template" ? "an object template path (object/…/x.iff)" : k === "xp" ? "the xp type" : `the ${k} name`} (letters, digits, _ . / : -); find names with catalog`);
+        }
+        name = p.name.trim();
+        // the bare template makes a map with no tier (no min, max or mob): it cannot place its treasure (#400)
+        if (k === "template" && name.toLowerCase().startsWith("object/tangible/treasure_map/")) {
+          throw new Refusal("a treasure map is given as kind=static_item name=item_treasure_map_<tier> (item_treasure_map_1_10 … item_treasure_map_81_90, the tier of the character's level): the bare template has no tier and cannot place its treasure");
+        }
+      }
+      if (k !== "loot" && p.level !== undefined) throw new Refusal("level is only for kind=loot");
+      const lootLevel = p.level === undefined ? undefined : wholeIn(p.level, "loot level", 1, LEVEL_MAX);
+      let count: number | undefined;
+      if (k === "credits") {
+        count = wholeIn(p.count, "count (the number of credits)", 1, 2_000_000_000);
+      } else if (k === "xp") {
+        count = wholeIn(p.count, "count (the amount of xp)", 1, 100_000_000);
+      } else if ((ITEM_GRANTS as readonly string[]).includes(k)) {
+        count = wholeIn(p.count, "count", 1, k === "loot" ? LOOT_COUNT_MAX : GRANT_ITEM_MAX, 1);
+      }
+      const item: GiftItem = { kind: k, ...(name ? { name } : {}), amount: count ?? 1 };
+      const detail = `${k}${name ? ` ${name}` : ""}${count !== undefined ? ` x${count}` : ""} to ${player}`;
+      const developer = !from && callerNow()?.role === DEVELOPER_NAME;
+      const store = await stories();
+      const key = grantKey(player, item, owed?.origin);
+      const was: UnsettledGrant = { id: d.newId(), t: d.iso(), detail, item, ...(from?.promise !== undefined ? { promise: from.promise } : {}), ...(owed ? { origin: owed.origin } : {}), ...(owed && from?.promise !== undefined ? { keep: true as const } : {}) };
+      let raw = JSON.stringify(was);
+      activeGrants.add(was.id);
+      try {
+        for (let tries = 0; ; tries++) {
+          // an earlier try under this claim: its answer is read first, and nothing is sent twice (#392)
+          const earlier = await earlierTry(store, key, player, signal);
+          if (earlier) {
+            // a call by hand reports it as before; an earned reward is tried again only when the game gave nothing
+            if (!owed && earlier.status === "uncertain" && !earlier.read) throw new Refusal(earlier.text);
+            if (!owed || earlier.status !== "none") return { text: earlier.text, delivery: earlier };
+            continue;
+          }
+          if (await store.kvSwap(key, undefined, raw)) break;
+          if (tries >= 8) throw new Refusal("the grant's claim kept changing, so nothing was sent");
+        }
+        let sending = false;
+        /** A loot roll rolled at another level than written, and why (#392): said with the result. */
+        let note: string | undefined;
+        try {
+          if (k === "loot") {
+            const checked = await loot.check(name!, signal);
+            if (!("bound" in checked)) throw new Refusal(`loot ${name}: ${checked.why}`);
+            const info = await verbs.bridgeInfo(signal);
+            if (!info?.lootGrant || !hasVerb(info, "grant")) {
+              const installed = info ? `the game runs ${bridgeName(info)}` : "the installed bridge could not be read";
+              throw new Refusal(`a loot grant needs a game bridge that reports lootGrant=1 (${installed}). Nothing was given.`, 4);
+            }
+            const own = await levelOf(player, signal);
+            const rule = await lootLevelRule(player, lootLevel, own, owed !== undefined);
+            note = rule.note;
+            const level = rule.level;
+            const max = lootCountMax(name!, level, Object.keys(checked.bound.outcomes));
+            if (item.amount > max) throw new Refusal("count: at most " + max + " rolls of " + name + " fit in one answer");
+            // what the table can make now, from the same check whose outcomes the game is sent (allow): what is reserved,
+            // and what an earned reward is held to, are this, never a price kept from before
+            item.value = checked.bound.worth * item.amount;
+            was.loot = { level, outcomes: checked.bound.outcomes };
+            if (owed) {
+              if (owed.reserved !== undefined && owed.promise !== undefined) {
+                if (item.value > owed.reserved) await raiseReserved(store, player, owed, item.value, from?.arc, name!);
+              } else if ((await capsNow()) && !owed.approved) {
+                // nothing on record was reserved for it: what it can make now is not paid without a person
+                throw new HeldPayment(`the loot table ${name} can make up to ${fmt(item.value)} credits' worth, and nothing was reserved for it when it was earned`);
+              }
+            }
+          }
+          if (!developer && name && (k === "static_item" || k === "template")) {
+            if ((factoryOf(name) === "static_item") !== (k === "static_item")) throw new Refusal(`kind=${k} does not match ${name}; use the kind shown by catalog kind=fit`);
+            await needObjectFit(name, "give", signal);
+          }
+          if (k === "credits" && item.amount > s.creditsCap && (await capsNow())) needsPerson(`${item.amount} credits to ${player} is above the cap of ${s.creditsCap}`);
+          if ((ITEM_GRANTS as readonly string[]).includes(k) && item.amount > s.bulkCount && (await capsNow())) needsPerson(`${item.amount} objects to ${player} is a bulk grant (more than ${s.bulkCount})`);
+          guardProtected(player, `a grant to ${player}`);
+          if (!from) await holdToBudget(player, [{ what: "this grant", gifts: [item] }], undefined, signal);
+          if (was.promise === undefined) {
+            const promise = await recordGift(player, item, "promised", { ...from, source: from?.source ?? "tool", text: from?.text ?? detail, ref: `grant:${was.id}` });
+            if (promise === undefined) throw new Refusal("the grant could not be recorded, so nothing was sent");
+            was.promise = promise;
+          }
+          // marked sent before it goes: a claim without the mark was never sent, and is let go (earlierTry)
+          was.sent = true;
+          const reserved = JSON.stringify(was);
+          if (!(await store.kvSwap(key, raw, reserved))) throw new Refusal("the grant claim changed, so nothing was sent");
+          raw = reserved;
+          const method = k === "badge" ? "badge" : "grant";
+          const params = k === "badge" ? { id: was.id, player, action: "grant", name } : { id: was.id, player, kind: k, name, count, level: was.loot?.level, allow: was.loot && Object.keys(was.loot.outcomes).join(",") };
+          const undoable = (UNDOABLE_GRANTS as readonly string[]).includes(k);
+          sending = true;
+          const reply = await d.bridge(method, params, signal);
+          if (!reply.ok) sending = false; // the bridge explicitly refused the request
+          const sent = await sentResult(method, reply, { tool: "grant", player, detail, undoable, ...(was.loot ? { loot: {} } : {}) }, signal);
+          const lines = [sent.text];
+          if (note) lines.push(note);
+          if (sent.ok === undefined) {
+            const text = `${lines.join("\n")}\n${unsettledNote(was.id)}`;
+            return { text, delivery: { status: "uncertain", text, request: was.id } };
+          }
+          if (was.loot && sent.event) {
+            const settled = await settleLoot(store, key, raw, was, player, sent.event, signal, note);
+            lines.push(...settled.lines);
+            return { text: lines.join("\n"), delivery: settled.delivery };
+          }
+          const delivery = deliveryOf(item.amount, sent.ok, sent.detail, sent.objects);
+          const made = delivery.made ?? item.amount;
+          await settleGrantGift(store, was, made, undefined, undefined, true);
+          const partial = deliveryLine(delivery, `${k} ${name ?? ""}`.trim(), player);
+          if (partial) lines.push(partial);
+          if (sent.objects.length && (k === "static_item" || k === "template")) lines.push(await inventoryReadBack(player, sent.objects, signal));
+          const out = deliveryFrom(made, item.amount, delivery.state === "partial", lines, note);
+          await closeClaim(store, key, raw, was, out);
+          return { text: lines.join("\n"), delivery: out };
+        } catch (e) {
+          if (sending) {
+            const text = `${e instanceof Error ? e.message : String(e)}\n${unsettledNote(was.id)}`;
+            return { text, delivery: { status: "uncertain", text, request: was.id } };
+          }
+          // nothing was sent: an earned reward's own promise stays for its next try
+          await settleGrantGift(store, was, 0, undefined, undefined, true);
+          await store.kvSwap(key, raw, undefined);
+          throw e;
+        }
+      } finally {
+        activeGrants.delete(was.id);
+      }
+  }
+
 
   /** An explicit developer decision after reading the visible inventory. An unreadable inventory keeps the claim. */
   async function clearUnsettledGrant(player: string, request: unknown, signal?: AbortSignal): Promise<string> {
     if (callerNow()?.role !== DEVELOPER_NAME) throw new Refusal("only the developer's mode can clear an unsettled grant");
     const id = nameArg(request, REQUEST_ID, "request: the unsettled request id from history");
     const store = await stories();
-    const row = (await store.kvPrefix(grantPrefix(player))).find(({ v }) => (JSON.parse(v) as UnsettledGrant).id === id);
+    const row = (await store.kvPrefix(grantPrefix(player))).find(({ v }) => (JSON.parse(v) as UnsettledGrant).id === id && !(JSON.parse(v) as UnsettledGrant).settled);
     if (!row) throw new Refusal(`no unsettled grant ${id} for ${player}`);
     if (activeGrants.has(id)) throw new Refusal(`grant ${id} is still in progress`);
     activeGrants.add(id);
@@ -1913,9 +2257,10 @@ export function createGm(given: GmDeps) {
       const matching = items.filter((item) => was.loot ? Object.hasOwn(was.loot.outcomes, item[2] ?? "") : item[2] === was.item.name).map((item) => item[1]);
       const read = `read back: ${player}'s inventory reports ${visible[1]} item(s), ${items.length} listed${was.item.name ? `; ${matching.length} match ${was.loot ? "the table’s possible outcomes" : was.item.name}${matching.length ? ` (ids ${matching.join(", ")})` : ""}` : ""}. Delivery remains unknown from this inventory.`;
       const result = await grantResult(id, signal);
-      if (result && (!was.loot || lootDelivery(was.item.name!, was.item.amount, was.loot, result.ok, result.detail, result.objects))) return `${read}\n${await finishLateGrant(store, row, was, player, result, signal)}`;
+      if (result && (!was.loot || lootDelivery(was.item.name!, was.item.amount, was.loot, result.ok, result.detail, result.objects))) return `${read}\n${(await finishLateGrant(store, row, was, player, result, signal)).text}`;
       if (await store.kvGet(row.k) !== row.v) throw new Refusal(`grant ${id} changed while the inventory was read; ${read}`);
-      await settleGrantGift(store, was, 0);
+      // an earned reward's own promise stays: the reward is owed still, and its next try is sent (#392)
+      await settleGrantGift(store, was, 0, undefined, undefined, true);
       if (!(await store.kvSwap(row.k, row.v, undefined))) throw new Refusal(`grant ${id} changed while the promise was released; ${read}`);
       record({ t: d.iso(), id: d.newId(), tool: "grant", player, detail: `cleared unsettled grant ${id}. ${read}`, undoable: false, ok: true });
       return `${read}\ncleared unsettled grant ${id}; its outstanding promise was released. Nothing was sent to the game.`;
@@ -2664,8 +3009,24 @@ export function createGm(given: GmDeps) {
       }
       return verbs.askOpenFor(player);
     },
-    // what a quest pays was held to the table and the budgets when it was written; the pick is recorded as given by grant
-    pay: (player, r, from, signal) => asService(() => api.grant(grantOf(player, r), signal, from)),
+    // what a quest pays was held to the table and the budgets when it was written; the pick is recorded as given by grant,
+    // claimed by the choice's own origin and held to what its promise reserved (#392)
+    pay: async (player, r, from, owed, signal) => {
+      try {
+        return (await asService(() => grantNow(grantOf(player, r), signal, from, owed))).delivery;
+      } catch (e) {
+        if (e instanceof HeldPayment) return { status: "held", text: e.message };
+        return { status: "none", text: e instanceof Error ? e.message : String(e) };
+      }
+    },
+    reconcile: async (player, origin, signal) => {
+      try {
+        return await earlierTry(await stories(), grantKey(player, { kind: "", amount: 0 }, origin), player, signal);
+      } catch {
+        return undefined;
+      }
+    },
+    forget: (player, origin) => forgetClaim(player, origin),
     log: (story, text) => logToStory(story, "chronicle", text),
     journal: (player, id, detail) => void record({ t: d.iso(), id, tool: "ask", player, detail, ok: true, undoable: false }),
   });
@@ -3312,116 +3673,9 @@ export function createGm(given: GmDeps) {
      * come through here too, with `from` saying which. What reaches the game is recorded.
      */
     async grant(p: Record<string, unknown>, signal?: AbortSignal, from?: GiftFrom): Promise<string> {
-      const player = playerArg(p.player);
-      if (p.action === "clear_unsettled") return clearUnsettledGrant(player, p.request, signal);
-      if (p.action !== undefined && p.action !== "give") throw new Refusal("action: give or clear_unsettled");
-      const kind = p.kind;
-      if (typeof kind !== "string" || !(GRANT_KINDS as readonly string[]).includes(kind)) {
-        throw new Refusal(`kind must be one of ${GRANT_KINDS.join(", ")}`);
-      }
-      const k = kind as GrantKind;
-      let name: string | undefined;
-      if (k === "badge") {
-        name = nameArg(p.name, SLOT_NAME, "kind=badge needs name: the badge's collection slot name (letters, digits, _), such as bdg_community_live_event; find it with find under datatables/collection");
-        if (p.count !== undefined && p.count !== null && p.count !== "" && Number(p.count) !== 1) throw new Refusal("kind=badge: a badge is held once, so count is 1 or left out");
-      } else if (k === "loot") {
-        name = nameArg(p.name, LOOT_NAME, "loot name: table or table:column from catalog kind=loot");
-      } else if (k !== "frog" && k !== "credits") {
-        if (typeof p.name !== "string" || !ITEM_NAME.test(p.name.trim())) {
-          throw new Refusal(`kind=${k} needs name: ${k === "template" ? "an object template path (object/…/x.iff)" : k === "xp" ? "the xp type" : `the ${k} name`} (letters, digits, _ . / : -); find names with catalog`);
-        }
-        name = p.name.trim();
-        // the bare template makes a map with no tier (no min, max or mob): it cannot place its treasure (#400)
-        if (k === "template" && name.toLowerCase().startsWith("object/tangible/treasure_map/")) {
-          throw new Refusal("a treasure map is given as kind=static_item name=item_treasure_map_<tier> (item_treasure_map_1_10 … item_treasure_map_81_90, the tier of the character's level): the bare template has no tier and cannot place its treasure");
-        }
-      }
-      if (k !== "loot" && p.level !== undefined) throw new Refusal("level is only for kind=loot");
-      const lootLevel = p.level === undefined ? undefined : wholeIn(p.level, "loot level", 1, LEVEL_MAX);
-      let count: number | undefined;
-      if (k === "credits") {
-        count = wholeIn(p.count, "count (the number of credits)", 1, 2_000_000_000);
-      } else if (k === "xp") {
-        count = wholeIn(p.count, "count (the amount of xp)", 1, 100_000_000);
-      } else if ((ITEM_GRANTS as readonly string[]).includes(k)) {
-        count = wholeIn(p.count, "count", 1, k === "loot" ? LOOT_COUNT_MAX : GRANT_ITEM_MAX, 1);
-      }
-      const item: GiftItem = { kind: k, ...(name ? { name } : {}), amount: count ?? 1 };
-      const detail = `${k}${name ? ` ${name}` : ""}${count !== undefined ? ` x${count}` : ""} to ${player}`;
-      const developer = !from && callerNow()?.role === DEVELOPER_NAME;
-      const store = await stories();
-      const key = grantKey(player, item);
-      const was: UnsettledGrant = { id: d.newId(), t: d.iso(), detail, item, ...(from?.promise !== undefined ? { promise: from.promise } : {}) };
-      let raw = JSON.stringify(was);
-      activeGrants.add(was.id);
-      try {
-        for (;;) {
-          const pending = await store.kvGet(key);
-          if (pending !== undefined) return await settleUnsent(store, key, pending, player, signal);
-          if (await store.kvSwap(key, undefined, raw)) break;
-        }
-        let sending = false;
-        try {
-          if (k === "loot") {
-            const checked = await loot.check(name!, signal);
-            if (!("bound" in checked)) throw new Refusal(`loot ${name}: ${checked.why}`);
-            const info = await verbs.bridgeInfo(signal);
-            if (!info?.lootGrant || !hasVerb(info, "grant")) {
-              const installed = info ? `the game runs ${bridgeName(info)}` : "the installed bridge could not be read";
-              throw new Refusal(`a loot grant needs a game bridge that reports lootGrant=1 (${installed}). Nothing was given.`, 4);
-            }
-            const level = lootLevel ?? wholeIn(await levelOf(player, signal), "loot level", 1, LEVEL_MAX, 1);
-            const max = lootCountMax(name!, level, Object.keys(checked.bound.outcomes));
-            if (item.amount > max) throw new Refusal("count: at most " + max + " rolls of " + name + " fit in one answer");
-            item.value = checked.bound.worth * item.amount;
-            was.loot = { level, outcomes: checked.bound.outcomes };
-          }
-          if (!developer && name && (k === "static_item" || k === "template")) {
-            if ((factoryOf(name) === "static_item") !== (k === "static_item")) throw new Refusal(`kind=${k} does not match ${name}; use the kind shown by catalog kind=fit`);
-            await needObjectFit(name, "give", signal);
-          }
-          if (k === "credits" && item.amount > s.creditsCap && (await capsNow())) needsPerson(`${item.amount} credits to ${player} is above the cap of ${s.creditsCap}`);
-          if ((ITEM_GRANTS as readonly string[]).includes(k) && item.amount > s.bulkCount && (await capsNow())) needsPerson(`${item.amount} objects to ${player} is a bulk grant (more than ${s.bulkCount})`);
-          guardProtected(player, `a grant to ${player}`);
-          if (!from) await holdToBudget(player, [{ what: "this grant", gifts: [item] }], undefined, signal);
-          if (was.promise === undefined) {
-            const promise = await recordGift(player, item, "promised", { ...from, source: from?.source ?? "tool", text: from?.text ?? detail, ref: `grant:${was.id}` });
-            if (promise === undefined) throw new Refusal("the grant could not be recorded, so nothing was sent");
-            was.promise = promise;
-          }
-          const reserved = JSON.stringify(was);
-          if (reserved !== raw && !(await store.kvSwap(key, raw, reserved))) throw new Refusal("the grant claim changed, so nothing was sent");
-          raw = reserved;
-          const method = k === "badge" ? "badge" : "grant";
-          const params = k === "badge" ? { id: was.id, player, action: "grant", name } : { id: was.id, player, kind: k, name, count, level: was.loot?.level, allow: was.loot && Object.keys(was.loot.outcomes).join(",") };
-          const undoable = (UNDOABLE_GRANTS as readonly string[]).includes(k);
-          sending = true;
-          const reply = await d.bridge(method, params, signal);
-          if (!reply.ok) sending = false; // the bridge explicitly refused the request
-          const sent = await sentResult(method, reply, { tool: "grant", player, detail, undoable, ...(was.loot ? { loot: {} } : {}) }, signal);
-          const lines = [sent.text];
-          if (sent.ok === undefined) return `${sent.text}\n${unsettledNote(was.id)}`;
-          if (was.loot && sent.event) {
-            lines.push(...await settleLoot(store, key, raw, was, player, sent.event, signal));
-            return lines.join("\n");
-          }
-          const delivery = deliveryOf(item.amount, sent.ok, sent.detail, sent.objects);
-          const made = delivery.made ?? item.amount;
-          await settleGrantGift(store, was, made);
-          await store.kvSwap(key, raw, undefined);
-          const partial = deliveryLine(delivery, `${k} ${name ?? ""}`.trim(), player);
-          if (partial) lines.push(partial);
-          if (sent.objects.length && (k === "static_item" || k === "template")) lines.push(await inventoryReadBack(player, sent.objects, signal));
-          return lines.join("\n");
-        } catch (e) {
-          if (sending) return `${e instanceof Error ? e.message : String(e)}\n${unsettledNote(was.id)}`;
-          await settleGrantGift(store, was, 0);
-          await store.kvSwap(key, raw, undefined);
-          throw e;
-        }
-      } finally {
-        activeGrants.delete(was.id);
-      }
+      if (p.action === "clear_unsettled") return clearUnsettledGrant(playerArg(p.player), p.request, signal);
+      if (p.action === "pay_owed") return payOwed(p, signal);
+      return (await grantNow(p, signal, from)).text;
     },
 
     async player(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
@@ -4330,6 +4584,9 @@ export function createGm(given: GmDeps) {
       let paid = 0;
       try {
         const store = await stories();
+        // a claim the service stopped in the middle of (before each reward was written as owed) is taken up again; what
+        // was written of it is found by its key, and nothing is owed twice (#392)
+        await store.reopenPayouts(new Date(Date.parse(d.iso()) - PAYOUT_CLAIM_STALE_MS).toISOString());
         const pending = await store.payouts({ pending: true, ...(only ? { player: only } : {}) });
         const online = new Map<string, boolean>();
         for (const due of pending) {
@@ -4339,8 +4596,8 @@ export function createGm(given: GmDeps) {
           }
           if (!online.get(due.player)) continue;
           const written = JSON.parse(due.rewards) as ChronicleReward[];
-          // a loot reward counts at its table's worth per roll (#392): read before the payout is claimed, so a table that
-          // cannot be read now leaves it pending for the next try (a login, the clock)
+          // a loot reward counts at its table's worth per roll, read now (#392): a table that cannot be read leaves the
+          // payout pending for the next try (a login, the clock); nothing is paid on a guess
           let worth: LootWorth;
           try {
             worth = await lootWorth(lootNames(written), signal);
@@ -4360,31 +4617,43 @@ export function createGm(given: GmDeps) {
           const level = rewardTable(await levelOf(due.player, signal));
           const { pay: rewards, cut } = capped ? payoutAt(written, level) : { pay: written, cut: [] as string[] };
           const cutNote = cut.length ? `cut to the reward table for ${level.known ? `level ${level.level}` : "level 1 (the level could not be read)"}: ${cut.join("; ")}` : "";
-          // The arc's budget is for all of it: what its phases paid and what the quests written for it pay.
-          const value = totalValue(rewardGifts(rewards, worth));
-          const spent = await store.budgetGiftSum({ arc: due.arc }, undefined, d.iso());
+          // The arc's budget is for all of it: what its phases paid and what the quests written for it pay. What this
+          // payout already promised (written before a stop) is in `spent` and is not counted twice.
+          const items = rewardGifts(rewards, worth);
+          const value = totalValue(items);
+          const before = await store.gifts({ ref: `payout:${due.n}`, states: ["promised"], limit: 20 });
+          const spent = (await store.budgetGiftSum({ arc: due.arc }, undefined, d.iso())) - before.reduce((sum, g) => sum + g.value, 0);
           if (capped && spent + value > budgets.arc) {
             const why = `NOT paid: the ${what}'s budget is ${fmt(budgets.arc)} credits, ${fmt(spent)} of it are given or promised, and this payout is worth ${fmt(value)}`;
+            for (const g of before) await store.settleGift(g.n, "dropped", d.iso());
             await store.markPayoutPaid(due.n, why, d.iso());
             await log("budget", `${due.player}, for phase ${due.phase + 1}: ${why}. Nothing more is paid from this ${what} while it would go over; a person can give it by hand (grant), or raise the setting budgetArc`);
             continue;
           }
-          const done: string[] = [];
-          for (const r of rewards) {
-            try {
-              // The arc was approved by a person, rewards and all: paying them is not asked about again.
-              const out = await asService(() => api.grant(grantOf(due.player, r), signal, event ? { source: "event", arc: due.arc, text: "attended" } : { source: "arc", arc: due.arc, phase: due.phase, text: `phase ${due.phase + 1}${cut.length ? `, cut to the reward table for level ${level.level}` : ""}` }));
-              done.push(`${rewardText(r)} ${/result: .* ok /.test(out) ? "paid" : "sent, result not seen"}`);
-            } catch (e) {
-              done.push(`${rewardText(r)} NOT paid (${e instanceof Error ? e.message : String(e)})`);
-            }
+          // Each reward is owed on its own (earned.ts, #392), promised now at what it is worth now: one the game gives
+          // nothing for (a full inventory, a logout since the look above) is paid at the next login or when asked; a
+          // stop after the claim leaves the rows, paid then too. The arc was approved by a person, rewards and all:
+          // paying them is not asked about again.
+          const base: GiftFrom = event ? { source: "event", arc: due.arc, text: "attended" } : { source: "arc", arc: due.arc, phase: due.phase, text: `phase ${due.phase + 1}${cut.length ? `, cut to the reward table for level ${level.level}` : ""}` };
+          const list: Array<Omit<Earned, "state" | "since" | "tries">> = [];
+          for (const [i, r] of rewards.entries()) {
+            const item = items[i]!;
+            const ref = `payout:${due.n}`;
+            const there = before.find((g) => g.kind === item.kind && (g.name ?? "") === (item.name ?? "") && !list.some((o) => o.from.promise === g.n));
+            const promise = there?.n ?? (await recordGift(due.player, item, "promised", { ...base, ref, giver: { role: "service", client: "" } }));
+            list.push({ origin: `payout:${due.n}:${i}`, player: due.player, reward: r, text: rewardText(r), from: { ...base, ref, ...(promise !== undefined ? { promise } : {}) }, reserved: there?.value ?? totalValue([item]) });
           }
+          const owed = await earned.owe(list);
+          const paidNow = await earned.pay(due.player, { origins: owed.map((o) => o.origin), log: false }, signal);
+          const done = owed.map((o) => `${o.text} ${paidWords(paidNow.find((x) => x.earned.origin === o.origin)?.delivery ?? { status: "uncertain", text: "being paid" })}`);
           if (cutNote) done.push(cutNote);
           if (!rewards.length && !cutNote) done.push("nothing to pay");
           await store.markPayoutPaid(due.n, done.join(", "), d.iso());
           await log("payout", `${due.player}, for phase ${due.phase + 1}: ${done.join(", ")}`);
           paid += 1;
         }
+        // what a character earned and was not given yet (a full inventory, a logout, a stop): paid at their login (#392)
+        if (only && online.get(only) !== false) await earned.pay(only, {}, signal);
       } catch (e) {
         console.error(`[swg-gamemaster] payouts could not be paid: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -5063,8 +5332,11 @@ export function createGm(given: GmDeps) {
         "GIVEN (newest first; promised = a quest reward or a grant awaiting its result)",
         ...(given.length ? given.map((g) => `${g.ts.slice(0, 16)}Z ${g.state}: ${what(g)}, worth ${fmt(g.value)}, from ${whence(g)}${g.approval !== undefined ? `, approval ${g.approval}` : ""}`) : ["(nothing)"]),
       );
-      const unsettled = (await store.kvPrefix(grantPrefix(player))).map(({ v }) => JSON.parse(v) as UnsettledGrant);
-      if (unsettled.length) out.push("UNSETTLED GRANTS", ...unsettled.map((g) => `${g.t}: ${g.detail}, request ${g.id} (${activeGrants.has(g.id) ? "in progress" : "result unknown"})`));
+      const unsettled = (await store.kvPrefix(grantPrefix(player))).map(({ v }) => JSON.parse(v) as UnsettledGrant).filter((g) => !g.settled);
+      if (unsettled.length) out.push("UNSETTLED GRANTS", ...unsettled.map((g) => `${g.t}: ${g.detail}, request ${g.id} (${activeGrants.has(g.id) ? "in progress" : g.sent ? "result unknown" : "claimed, never sent"})${g.origin ? ` for the owed reward ${g.origin}` : ""}`));
+      // what they earned and were not given yet (#392): paid at their next login, or with grant action=pay_owed
+      const stillOwed = await earned.pending(player);
+      if (stillOwed.length) out.push("OWED REWARDS", ...stillOwed);
       const toChoose = await choices.pending(player);
       if (toChoose.length) out.push("REWARDS TO CHOOSE (promised at the worth of the most valuable option until they pick)", ...toChoose);
       const today = await store.giftSum({ player, since: dayStart(Date.parse(d.iso())) });
@@ -5321,10 +5593,19 @@ export function createGm(given: GmDeps) {
       const bounds = chain.map((q) => chronicleXp(q.tasks, tables.relics, tables.tierOne, rates));
       const [firstXp, ...laterXp] = bounds;
       const ownXp = xpItems(firstXp!);
-      // a loot reward is checked, and counted at its table's worth per roll, as grant kind=loot would (#392)
-      const lootIn = [...new Set(chain.flatMap((q) => [...lootNames(q.rewards), ...lootNames(q.choose)]))];
-      if (lootIn.length) await lootRewardsPayable(signal);
-      const worth = await lootWorth(lootIn, signal);
+      // a loot reward (#392): the one check every place runs (lootRewardProblems: the table, its own most rolls, the level
+      // rule for this character, a bridge that rolls), for every reward, choice and chained quest, before anything is
+      // sent; then counted at its table's worth per roll, read as grant kind=loot reads it
+      const lootAt = chain.flatMap((q, qi) => {
+        const where = qi ? `quest ${qi + 1} of the chain: ` : "";
+        const one = (r: ChronicleReward, what: string): LootRewardAt[] => (r.kind === "loot" && r.name ? [{ name: r.name, count: r.count ?? 1, ...(r.level !== undefined ? { level: r.level } : {}), at: [], what }] : []);
+        return [...q.rewards.flatMap((r, ri) => one(r, `${where}reward ${ri + 1}`)), ...(q.choose ?? []).flatMap((r, ri) => one(r, `${where}choose ${ri + 1}`))];
+      });
+      if (lootAt.length) {
+        const problems = await lootRewardProblems(lootAt, signal, { bridge: true, recipient: { player, level: await levelOf(player, signal) } });
+        if (problems.length) throw new Refusal(`${[...new Set(problems.map((x) => x.text))].join("; ")}. No quest was written.`, problems.some((x) => x.text.includes("lootGrant=1")) ? 4 : 2);
+      }
+      const worth = await lootWorth([...new Set(lootAt.map((r) => r.name))], signal);
       await holdToBudget(player, chain.flatMap((q, i) => [{ what: `the quest "${q.title}"`, gifts: rewardGifts(q.rewards, worth), options: chooseGifts(q.choose, worth) }, nativeQuestXp(q.title, bounds[i]!)]), budgetArc, signal, undefined, true);
       if (!isService()) await holdUnknownChronicleXp(bounds);
       const asker = as ?? giver();
@@ -5574,8 +5855,19 @@ export function createGm(given: GmDeps) {
               continue;
             }
             if (ev.kind !== "complete") continue;
-            // Marked first: whatever happens next, it is never paid twice.
-            await store.kvSet(key, JSON.stringify({ ...record, ended: "complete" }));
+            // Marked first, in one store step that only one handler wins: two reports of the same completion handled at
+            // once (the intake is not waited for) pay it once. The record may move under it (its choice): read again then.
+            let won = false;
+            for (let tries = 0, raw: string | undefined = saved; tries < 8 && raw; tries++) {
+              const now = JSON.parse(raw) as ChronicleRecord;
+              if (now.ended) break;
+              if (await store.kvSwap(key, raw, JSON.stringify({ ...now, ended: "complete" }))) {
+                won = true;
+                break;
+              }
+              raw = await store.kvGet(key);
+            }
+            if (!won) continue;
             // A quest written for an arc: finishing it is taking part in the phase the arc is in now.
             let arcRunning = false;
             if (record.arc) {
@@ -5583,23 +5875,25 @@ export function createGm(given: GmDeps) {
               arcRunning = run?.state === "running";
               if (run && arcRunning) await store.addParticipation({ ts: d.iso(), player: record.player, arc: record.arc, phase: run.phase, what: "quest", amount: 0, text: `completed "${title}"` });
             }
-            const paid: string[] = [];
-            // Oldest first, as the rewards were written: each grant keeps its promise.
-            // The promise of a reward with a choice is kept apart: it is let go when the player picks (reward-choice.ts).
-            const promised = (await store.gifts({ ref: key, states: ["promised"], limit: 20 })).reverse().filter((g) => g.n !== record.choice?.promise);
-            for (const [i, r] of record.spec.rewards.entries()) {
-              try {
-                // What a quest pays was decided when it was written: a reward above the table or over a budget waited for a person then.
-                const charged = record.arc ?? record.paysFor;
-                const from: GiftFrom = { source: "quest", ...(record.story ? { story: record.story } : {}), ...(charged ? { arc: charged } : {}), ref: key, text: title, ...(promised[i] ? { promise: promised[i].n } : {}), ...(record.asker ? { giver: record.asker } : {}) };
-                const out = await asService(() => api.grant(grantOf(record.player, r), signal, from));
-                paid.push(`${rewardText(r)} ${/result: .* ok /.test(out) ? "paid" : "sent, result not seen"}`);
-              } catch (e) {
-                paid.push(`${rewardText(r)} NOT paid (${e instanceof Error ? e.message : String(e)})`);
-              }
-            }
+            // Each reward is owed on its own (earned.ts, #392), with its own promise, by where it comes from: one the game
+            // gives nothing for now (a full inventory, a logout) is paid at the next login or when asked, and one paid is
+            // never paid again because a sibling was not. The promise of a reward with a choice is kept apart: it is let
+            // go when the player picks (reward-choice.ts).
+            const promisedAll = (await store.gifts({ ref: key, states: ["promised"], limit: 20 })).reverse().filter((g) => g.n !== record.choice?.promise);
+            const promised = promisedAll.filter((g) => !(g.kind === "xp" && g.name === GAME_QUEST_XP));
+            const charged = record.arc ?? record.paysFor;
+            const owed = await earned.owe(record.spec.rewards.map((r, i) => {
+              // its own promise: the first still unclaimed one of the same kind and name, written in the same order
+              const at = promised.findIndex((g) => g.kind === r.kind && (g.name ?? "") === (r.name ?? ""));
+              const promise = at >= 0 ? promised.splice(at, 1)[0] : undefined;
+              const from: GiftFrom = { source: "quest", ...(record.story ? { story: record.story } : {}), ...(charged ? { arc: charged } : {}), ref: key, text: title, ...(promise ? { promise: promise.n } : {}), ...(record.asker ? { giver: record.asker } : {}) };
+              return { origin: `chronicle:${ev.oid}:${i}`, player: record.player, reward: r, text: rewardText(r), from, ...(promise ? { reserved: promise.value } : {}) };
+            }));
+            // What a quest pays was decided when it was written: a reward above the table or over a budget waited for a person then.
+            const paidNow = await earned.pay(record.player, { origins: owed.map((o) => o.origin), log: false }, signal);
+            const paid = owed.map((o) => `${o.text} ${paidWords(paidNow.find((x) => x.earned.origin === o.origin)?.delivery ?? { status: "uncertain", text: "being paid" })}`);
             // the game paid its own experience for it (#543): that promise is kept
-            for (const g of promised) if (g.kind === "xp" && g.name === GAME_QUEST_XP) await store.settleGift(g.n, "given", d.iso());
+            for (const g of promisedAll) if (g.kind === "xp" && g.name === GAME_QUEST_XP) await store.settleGift(g.n, "given", d.iso());
             // the quest that follows is written as the service's own work, its budget held when this one was (#543): what was
             // reserved for it is released as it records its own promises
             // a reward with a choice: the window, once the fixed rewards are paid
@@ -5650,6 +5944,8 @@ export function createGm(given: GmDeps) {
     sweepAsks: verbs.sweepAsks,
     /** The clock's part of a reward with a choice: one not made in time lapses (reward-choice.ts). */
     sweepChoices: () => choices.sweep(),
+    /** The clock's part of what characters are owed (earned.ts, #392): late results read, old ones lapsed. */
+    sweepEarned: () => earned.sweep(),
     syncLogin: verbs.syncLogin,
     /** The login message for the News page, and its switch. */
     loginView: verbs.loginView,

@@ -116,12 +116,18 @@ export function lootRowWords(worth: number | undefined, count: number | undefine
 /**
  * What one character who takes part is counted as against the arc's budget, in credits' worth: the service's own sum
  * (packages/core/budget.ts, creditValue). `tokens`: the items the service counts at a worth of their own, by name.
+ * Undefined while a loot reward's table has no worth read yet (#392): the total is not known, and no number is shown.
  */
-export function creditsWorth(rewards: readonly Reward[], tokens: Readonly<Record<string, number>> = {}, loot: Readonly<Record<string, number>> = {}): number {
-  return rewards.reduce((s, r) => {
+export function creditsWorth(rewards: readonly Reward[], tokens: Readonly<Record<string, number>> = {}, loot: Readonly<Record<string, number>> = {}): number | undefined {
+  let unknown = false;
+  const sum = rewards.reduce((s, r) => {
     const count = r.count ?? 1;
-    // a loot roll counts at the most its table can make (#392): its worth from the catalog; one not read yet counts nothing here
-    if (r.kind === "loot") return s + (r.name ? (loot[r.name] ?? 0) : 0) * Math.round(count);
+    // a loot roll counts at the most its table can make (#392): its worth from the catalog; one not read yet makes the total unknown
+    if (r.kind === "loot") {
+      const worth = r.name ? loot[r.name] : undefined;
+      if (worth === undefined) unknown = true;
+      return s + (worth ?? 0) * Math.round(count);
+    }
     const token = r.kind === "static_item" && r.name ? tokens[r.name] : undefined;
     if (token !== undefined) return s + token * Math.round(count);
     if (r.kind === "credits") return s + Math.round(count);
@@ -129,6 +135,7 @@ export function creditsWorth(rewards: readonly Reward[], tokens: Readonly<Record
     if (r.kind === "buff") return s + 100;
     return s + 1000 * Math.round(count);
   }, 0);
+  return unknown ? undefined : sum;
 }
 
 /** One line of a list of what is allowed (a tick) and what is refused (a cross). */
@@ -155,7 +162,8 @@ export function rewardRules(held: boolean, budget: number | undefined): PayRule[
  * What a running arc's budget means, under its bar on the arc's page. `cost`: what its phases pay one character who
  * takes part in all of them. `held` false: the budget stops no payout (#426), and the bar only counts.
  */
-export function arcBudgetHint(cost: number | undefined, budget: number, held: boolean): string {
+export function arcBudgetHint(cost: number | null | undefined, budget: number, held: boolean): string {
+  if (cost === null) return "What its phases pay one character is not known now: a loot table's worth could not be read from the game. The budget still stops a payout that would go over.";
   const pays = cost ? `Its phases pay ${n(cost)} credits' worth to a character who takes part in all of them` : "Its phases pay nothing";
   if (!held) return `${pays}. The budget is not held: this server's rules turn the reward caps and budgets off, and what is paid is still recorded here.`;
   if (!cost) return `${pays}. The rewards of quests written for the arc count against this budget.`;
@@ -167,7 +175,9 @@ export function arcBudgetHint(cost: number | undefined, budget: number, held: bo
  * pays nothing. `over`: the service refuses to approve the arc as written (packages/web/api.ts, the state route), which
  * it does only while the caps are held.
  */
-export function budgetLine(cost: number, budget: number | undefined, held: boolean): { text: string; over: boolean } | undefined {
+export function budgetLine(cost: number | undefined, budget: number | undefined, held: boolean): { text: string; over: boolean } | undefined {
+  // a loot table not read yet (#392): the total is unknown, and the service will not approve the arc until it is read
+  if (cost === undefined) return { text: "What a character who takes part in every phase is paid is not known until every loot table's worth is read from the game. The arc cannot be approved before then.", over: false };
   if (!cost) return undefined;
   const paid = `A character who takes part in every phase is paid ${n(cost)} credits' worth.`;
   if (!held || budget === undefined) return { text: paid, over: false };

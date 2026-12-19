@@ -14,7 +14,8 @@ import {
   insideFloor,
   left,
   LEVEL_MAX,
-  LOOT_UNPRICED_ROLL,
+  UnpricedLoot,
+  rewardItems,
   lootNames,
   lootRewardText,
   mostValuable,
@@ -186,12 +187,17 @@ describe("a reward with a choice (#402)", () => {
 
 describe("a loot reward (#392)", () => {
   const krayt = "creature/krayt_dragon_high";
-  it("counts each roll at its table's most, as the driver read it, and at a whole day when it was not read", () => {
+  it("counts each roll at its table's most, as the driver read it, and refuses to price one that was not read", () => {
     const worth = new Map([[krayt, 8_700]]);
     expect(rewardGifts([{ kind: "loot", name: krayt, count: 3 }], worth)).toEqual([{ kind: "loot", name: krayt, amount: 3, value: 26_100 }]);
     expect(totalValue(rewardGifts([{ kind: "credits", count: 500 }, { kind: "loot", name: krayt }], worth))).toBe(9_200);
-    // a path that did not ask the driver counts too much, never too little
-    expect(rewardGifts([{ kind: "loot", name: krayt, count: 2 }])[0]?.value).toBe(2 * LOOT_UNPRICED_ROLL);
+    // a path that did not ask the driver decides nothing on a guess: no price is made up (#392)
+    expect(() => rewardGifts([{ kind: "loot", name: krayt, count: 2 }])).toThrow(UnpricedLoot);
+    expect(() => rewardGifts([{ kind: "loot", name: krayt, count: 2 }])).toThrow(`what the loot table ${krayt} can make could not be read from the game now`);
+    expect(() => arcCost([{ rewards: [{ kind: "loot", name: krayt }] }])).toThrow(UnpricedLoot);
+    expect(arcBudgetLine([{ rewards: [{ kind: "loot", name: krayt }] }], 500_000)).toMatch(/^What its phases pay one character is not known: /);
+    // the reward table judges credits and experience only: it needs no price
+    expect(rewardItems([{ kind: "loot", name: krayt, count: 2 }])).toEqual([{ kind: "loot", name: krayt, amount: 2 }]);
     expect(arcCost([{ rewards: [{ kind: "loot", name: krayt, count: 2 }] }, { rewards: [{ kind: "static_item", name: "x" }] }], worth)).toBe(17_400 + 1_000);
     expect(arcLootNames([{ rewards: [{ kind: "loot", name: krayt }, { kind: "credits" }] }, { rewards: [{ kind: "loot", name: krayt }] }])).toEqual([krayt]);
     expect(lootNames([{ kind: "loot", name: "a/b" }, { kind: "static_item", name: "a/b" }])).toEqual(["a/b"]);

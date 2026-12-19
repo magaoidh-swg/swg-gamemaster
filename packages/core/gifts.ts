@@ -25,12 +25,23 @@ export interface UnsettledGrant {
   item: GiftItem;
   promise?: number;
   loot?: { level: number; outcomes: Readonly<Record<string, LootOutcome>> };
+  /** An earned reward's claim (#392): where the reward comes from (earned.ts), which keys the claim instead of what it gives. */
+  origin?: string;
+  /** Written just before the request goes to the game: a claim without it was never sent, and is released (#392). */
+  sent?: true;
+  /** An earned reward's (#392): the promise is the reward's own, kept when nothing was given so it is paid later. */
+  keep?: true;
+  /**
+   * An earned reward's try that the game answered (#392): kept until the reward's own row says so, so that a stop between
+   * the two never sends it again. Not unsettled: the lists of unsettled grants leave it out.
+   */
+  settled?: { status: "delivered" | "partly"; text: string; made?: number; of?: number; note?: string };
 }
 
 /** The web gift lists show which promises are awaiting a grant result and give the request id. */
 export async function giftsWithRequests(store: Store, gifts: Gift[]): Promise<Array<Gift & { unsettledRequest?: string }>> {
   if (!gifts.some((gift) => gift.state === "promised")) return gifts;
-  const claims = (await store.kvPrefix(UNSETTLED_GRANT_PREFIX)).map(({ v }) => JSON.parse(v) as UnsettledGrant);
+  const claims = (await store.kvPrefix(UNSETTLED_GRANT_PREFIX)).map(({ v }) => JSON.parse(v) as UnsettledGrant).filter((g) => !g.settled);
   const byPromise = new Map(claims.map(({ promise, id }) => [promise, id]));
   const byRef = new Map(claims.map(({ id }) => [`grant:${id}`, id]));
   return gifts.map((gift) => {

@@ -42,6 +42,7 @@ import type { AgentEvent } from "./bridge.js";
 import type { Store } from "../../packages/core/store.js";
 import type { GiftFrom, Giver } from "../../packages/core/gifts.js";
 import { isPending, isSettled, nextState, type ChoiceMove, type ChoiceState } from "./reward-choice-state.js";
+import type { Delivery } from "./earned.js";
 import { WINDOW_END_WORDS, WINDOW_SECONDS_MAX, windowGone, type EpochOf, type Sessions, type WindowEnd, type WindowMark } from "./windows.js";
 
 /** One reward of a chronicle's `choose`: the line the player picks in the window, and what it pays. */
@@ -112,6 +113,8 @@ export const REWARD_CHOICE_GAP_MS = 60_000;
  * never paid again: whether the game gave it is not known, and paying twice is the worse mistake.
  */
 export const REWARD_CHOICE_PAYING_MS = 10 * 60_000;
+/** The claim of a choice's pick in the grant (#392): one per chronicle, so a late answer settles this pick and no other reward. */
+export const choiceOrigin = (oid: string) => `chronicle:${oid}:choice`;
 const DAY_MS = 86_400_000;
 const TITLE_MAX = 60;
 /** How many times a move is tried when the record keeps changing under it. */
@@ -136,8 +139,15 @@ export interface RewardChoiceDeps {
   sessions?: Sessions;
   /** Whether another window of this server is up for the player (an agent's question, a story's choice or message): a list window opened now would cover it, and its answer would be lost. */
   busy?: (player: string, why: Why) => Promise<boolean>;
-  /** Pay one reward through `grant` as the service, with where it comes from; returns the grant's text. */
-  pay: (player: string, reward: { kind: string; name?: string; count?: number; level?: number }, from: GiftFrom, signal?: AbortSignal) => Promise<string>;
+  /**
+   * Pay one reward through `grant` as the service, with where it comes from, claimed by the choice's own origin
+   * (`chronicle:<oid>:choice`, #392) and held to what its promise reserved: what the game said, typed. Never throws.
+   */
+  pay: (player: string, reward: { kind: string; name?: string; count?: number; level?: number }, from: GiftFrom, owed: { origin: string; promise?: number; reserved?: number }, signal?: AbortSignal) => Promise<Delivery>;
+  /** What became of the pick's try whose result was not known, read by its request id, sending nothing; undefined when none stands. */
+  reconcile?: (player: string, origin: string, signal?: AbortSignal) => Promise<Delivery | undefined>;
+  /** Let the grant's claim of a paid pick go once the choice says it was paid. */
+  forget?: (player: string, origin: string) => Promise<void>;
   /** A line in the story's log, when the chronicle is a story's. */
   log: (story: string | undefined, text: string) => Promise<void>;
   /** A line in the journal: a window was opened. */
@@ -349,6 +359,35 @@ export function createRewardChoices(d: RewardChoiceDeps) {
     return n;
   }
 
+  /**
+   * Where a pick's grant leaves the choice (#392). Only a confirmed "nothing was given" (refused before it was sent, a
+   * full inventory, the game's no) lets the claim go: the choice waits again with its promise, for another pick. A pick
+   * held for a person (its loot can make more than was reserved, and the budgets have no room) gave nothing either, and
+   * waits the same, said so. A pick sent whose result is not known stays paying: it is never released for another pick
+   * until the game's answer is read (the sweep reads it). Given, or part of it: paid, its promise let go.
+   */
+  async function settle(oid: string, record: ChoiceRecord, label: string, claimed: string | undefined, delivery: Delivery): Promise<void> {
+    const words = delivery.text.split("\n")[0] ?? "";
+    if (delivery.status === "none" || delivery.status === "held") {
+      await step(oid, "release", (was) => (was.claimed === claimed ? { at: d.iso() } : undefined));
+      const why = delivery.status === "held" ? `it waits: ${delivery.text}` : `NOT paid (${words})`;
+      await d.log(record.story, `"${record.spec.title}": ${record.player} chose "${label}"; ${why}. The choice is open again: its window opens at their next login, or when they speak near one of this server's characters`);
+      return;
+    }
+    if (delivery.status === "uncertain") {
+      await d.log(record.story, `"${record.spec.title}": ${record.player} chose "${label}"; sent, result not seen yet${delivery.request ? ` (request ${delivery.request})` : ""}. It is not released for another pick until the game's answer is read`);
+      return;
+    }
+    // The pick is recorded as given by the grant itself; the promise that held the most valuable option is let go.
+    const settled = await step(oid, "pay", (was) => (was.claimed === claimed ? {} : undefined));
+    const note = delivery.note ? ` (${delivery.note})` : "";
+    await d.log(record.story, `"${record.spec.title}": ${record.player} chose "${label}"; ${delivery.status === "partly" ? `partly paid: ${delivery.made} of ${delivery.of}` : "paid"}${note}`);
+    if (settled) {
+      await letGo(oid, settled.choice);
+      await d.forget?.(record.player, choiceOrigin(oid)).catch(() => undefined);
+    }
+  }
+
   return {
     /**
      * The quest completed: its choice is due. Written first (its row, and its state `waiting`), then the window is
@@ -409,27 +448,18 @@ export function createRewardChoices(d: RewardChoiceDeps) {
         // The claim: one store step that only one answer of the current opening wins. Every other answer pays nothing.
         const claimed = await step(oid, "claim", (was) => (was.opening === id ? { picked: index, claimed: d.iso() } : undefined));
         if (!claimed) return true;
-        let failed: string | undefined;
-        let paid = "paid";
+        const origin = choiceOrigin(oid);
+        const store = await d.store();
+        const promise = record.choice?.promise;
+        const reserved = promise === undefined ? undefined : (await store.gifts({ ref: key(oid), states: ["promised"], limit: 20 })).find((g) => g.n === promise)?.value;
+        const from: GiftFrom = { source: "quest", ...(record.story ? { story: record.story } : {}), ...((record.arc ?? record.paysFor) ? { arc: record.arc ?? record.paysFor } : {}), ref: key(oid), text: `${record.spec.title}: chose "${pick.label}"`, ...(record.asker ? { giver: record.asker } : {}) };
+        let delivery: Delivery;
         try {
-          const from: GiftFrom = { source: "quest", ...(record.story ? { story: record.story } : {}), ...((record.arc ?? record.paysFor) ? { arc: record.arc ?? record.paysFor } : {}), ref: key(oid), text: `${record.spec.title}: chose "${pick.label}"`, ...(record.asker ? { giver: record.asker } : {}) };
-          const out = await d.pay(record.player, { kind: pick.kind, ...(pick.name ? { name: pick.name } : {}), ...(pick.count !== undefined ? { count: pick.count } : {}), ...(pick.level !== undefined ? { level: pick.level } : {}) }, from, signal);
-          // the game said no: nothing was given. No answer in time: it was sent, and counts as paid.
-          if (/^result: \S+ \S+ \S+ FAILED\b/m.test(out)) failed = out.split("\n").find((l) => l.startsWith("result:")) ?? "the game said no";
-          else if (!/result: .* ok /.test(out)) paid = "sent, result not seen";
+          delivery = await d.pay(record.player, { kind: pick.kind, ...(pick.name ? { name: pick.name } : {}), ...(pick.count !== undefined ? { count: pick.count } : {}), ...(pick.level !== undefined ? { level: pick.level } : {}) }, from, { origin, ...(promise !== undefined ? { promise } : {}), ...(reserved !== undefined ? { reserved } : {}) }, signal);
         } catch (e) {
-          failed = says(e);
+          delivery = { status: "none", text: says(e) };
         }
-        if (failed !== undefined) {
-          // Nothing was given: the claim is let go, the choice waits again, and its promise still holds.
-          await step(oid, "release", (was) => (was.claimed === claimed.choice.claimed ? { at: d.iso() } : undefined));
-          await d.log(record.story, `"${record.spec.title}": ${record.player} chose "${pick.label}"; NOT paid (${failed}). The choice is open again: its window opens at their next login, or when they speak near one of this server's characters`);
-          return true;
-        }
-        // The pick is recorded as given by the grant itself; the promise that held the most valuable option is let go.
-        const settled = await step(oid, "pay");
-        await d.log(record.story, `"${record.spec.title}": ${record.player} chose "${pick.label}"; ${paid}`);
-        if (settled) await letGo(oid, settled.choice);
+        await settle(oid, record, pick.label, claimed.choice.claimed, delivery);
       } catch (e) {
         console.error(`[swg-gamemaster] a reward choice's answer was not handled: ${says(e)}`);
       }
@@ -509,6 +539,13 @@ export function createRewardChoices(d: RewardChoiceDeps) {
           }
           if (c.state === "paying") {
             if (c.claimed && now - Date.parse(c.claimed) < REWARD_CHOICE_PAYING_MS) continue;
+            // the game's answer to the pick's grant, read by its request id first (#392): nothing given lets the choice
+            // wait again, given pays it; only when the game still cannot say is it counted as paid, never sent again
+            const late = await d.reconcile?.(record.player, choiceOrigin(oid)).catch(() => undefined);
+            if (late && late.status !== "uncertain") {
+              await settle(oid, record, record.spec.choose?.[c.picked ?? 0]?.label ?? "?", c.claimed, late);
+              continue;
+            }
             const done = await step(oid, "pay", (was) => (was.claimed === c.claimed ? {} : undefined));
             if (!done) continue;
             await d.log(record.story, `"${record.spec.title}": the grant of the reward ${record.player} chose was sent and its result never seen; it counts as paid and is not sent again`);

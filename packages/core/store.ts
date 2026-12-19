@@ -1017,6 +1017,12 @@ export interface Store {
   /** Take a pending payout to pay it. False when someone else already has: then leave it alone. */
   claimPayout(n: number, now: string): Promise<boolean>;
   markPayoutPaid(n: number, result: string, now: string): Promise<void>;
+  /**
+   * Payouts claimed before `before` whose claim was never finished (the service stopped between the claim and writing
+   * what each reward owes, #392): pending again, so the next try writes them. What was already written of them is
+   * found by its key and never written twice. Returns how many.
+   */
+  reopenPayouts(before: string): Promise<number>;
   /** An event's run (#325); undefined before it was ever opened. */
   getEventRun(event: string): Promise<EventRun | undefined>;
   /** Every event run, or those in these states; the most recently changed first. */
@@ -1108,6 +1114,13 @@ export interface Store {
   setSetting(key: string, value: string | undefined, by: string, now: string): Promise<void>;
   /** Record a gift, or a quest's promised reward. Returns its number. */
   addGift(g: Omit<Gift, "n">): Promise<number>;
+  /**
+   * What a promised gift counts as rises to `value` (#392: a loot table that can make more now than when it was promised),
+   * only while it is still promised and, for each budget named, only when the rise fits in it: the character's day since
+   * `since`, and the arc's whole budget. One step under the same locks a story's reservation takes, so two rises cannot
+   * both pass on the same room. False: not raised (it is not promised any more, or a budget has no room).
+   */
+  raisePromise(n: number, value: number, limits: { player?: { name: string; since: string; most: number }; arc?: { id: string; most: number } }, now: string): Promise<boolean>;
   /** A promise was kept (given, now) or was not (dropped). */
   settleGift(n: number, state: "given" | "dropped", now: string, made?: { amount: number; value: number; text?: string }): Promise<void>;
   /** The promised rewards of this quest are not paid: the quest was abandoned. Returns how many. */
@@ -4103,6 +4116,10 @@ function build(db: Db, kind: string, where: string): Store {
       await db.run("update payout set paid = ?, result = ? where n = ?", [now, result, n]);
     },
 
+    async reopenPayouts(before) {
+      return (await db.all("update payout set paid = null, result = null where result like 'being paid %' and paid < ? returning n", [before])).length;
+    },
+
     async themeTurns() {
       return (await db.all<ThemeTurnRow>("select theme, switched, switched_by, switched_at, force, since, cause, why, updated from theme_turn order by theme")).map(themeTurnOf);
     },
@@ -4390,6 +4407,24 @@ function build(db: Db, kind: string, where: string): Store {
         [g.ts, g.role, g.client, g.agent ?? null, g.person ?? null, g.player, g.kind, g.name ?? null, Math.round(g.amount), Math.round(g.value), g.source, g.story ?? null, g.arc ?? null, g.phase ?? null, g.ref ?? null, g.approval ?? null, g.state, g.text.slice(0, 300), g.ts],
       );
       return Number(rows[0]?.n);
+    },
+
+    async raisePromise(n, value, limits, now) {
+      const keys: string[] = [];
+      const where: string[] = [];
+      const args: unknown[] = [];
+      const room = (key: string, filter: BudgetFilter, most: number) => {
+        keys.push(key);
+        if (!Number.isFinite(most)) return;
+        const spent = budgetGiftQuery(filter, now);
+        where.push("(" + spent.sql + ") + (cast(? as bigint) - (select g2.value from gift g2 where g2.n = ?)) <= ?");
+        args.push(...spent.args, Math.round(value), n, most);
+      };
+      if (limits.player) room("character:" + limits.player.name, { player: limits.player.name, since: limits.player.since }, limits.player.most);
+      if (limits.arc) room("arc:" + limits.arc.id, { arc: limits.arc.id }, limits.arc.most);
+      const update = async (connection: Pick<Db, "all">) =>
+        (await connection.all("update gift set value = ?, updated = ? where n = ? and state = 'promised' and " + (where.join(" and ") || "true") + " returning n", [Math.round(value), now, n, ...args])).length === 1;
+      return keys.length ? db.alone(update, keys) : update(db);
     },
 
     async settleGift(n, state, now, made) {

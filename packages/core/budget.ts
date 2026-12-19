@@ -163,10 +163,30 @@ export const LOOT_REWARD_COUNT_MAX = 50;
  */
 export type LootWorth = ReadonlyMap<string, number>;
 /**
- * A loot reward whose table's worth was not read (a path that did not ask the driver) is counted at a whole character's
- * day per roll: too much rather than too little, so it waits or is refused, never passed at less than the game can pay.
+ * A loot reward whose table's worth was not read (#392): it has no price, and nothing is decided on a guess. Every
+ * decision that counts it (a start, an approval, a reservation, a payout) refuses or waits with this sentence; a line
+ * that only shows a total says the total is not known.
  */
-export const LOOT_UNPRICED_ROLL = 100_000;
+export class UnpricedLoot extends Error {
+  constructor(readonly tables: readonly string[]) {
+    super(`what ${tables.length === 1 ? `the loot table ${tables[0]}` : `the loot tables ${tables.join(", ")}`} can make could not be read from the game now, so what ${tables.length === 1 ? "it is" : "they are"} worth is not known`);
+    this.name = "UnpricedLoot";
+  }
+}
+
+/** The fields a reward takes, wherever rewards are written (a chronicle's, a story quest's, an arc phase's). */
+export const REWARD_FIELDS = ["kind", "name", "count", "level"] as const;
+
+/**
+ * A field a reward does not take, in one sentence with the reward's path (#392): undefined when it has none. `more`: the
+ * fields the place adds (a reward with a choice has its label).
+ */
+export function rewardFieldProblem(r: Record<string, unknown>, what: string, more: readonly string[] = []): string | undefined {
+  const known: readonly string[] = [...REWARD_FIELDS, ...more];
+  const extra = Object.keys(r).filter((k) => !known.includes(k) && r[k] !== undefined && r[k] !== null);
+  if (!extra.length) return undefined;
+  return `${what} has ${extra.map((k) => `"${k}"`).join(", ")}, which a reward does not take (it takes ${known.join(", ")}): leave ${extra.length === 1 ? "it" : "them"} out`;
+}
 
 /** A loot reward in words: "3 rolls of the loot table creature/krayt_dragon_high at level 40". */
 export const lootRewardText = (r: { name?: string; count?: number; level?: number }): string =>
@@ -178,15 +198,21 @@ export const lootNames = (rewards: ReadonlyArray<{ kind: string; name?: string }
 
 /**
  * A list of rewards as a quest, a story or a phase writes them ({kind, name, count}) as gifts. A loot reward is valued
- * at its table's worth per roll times its rolls (`worth`, from the driver; `LOOT_UNPRICED_ROLL` when not read).
+ * at its table's worth per roll times its rolls (`worth`, from the driver). One whose table's worth is not in `worth`
+ * throws `UnpricedLoot`: no decision is made on a price nobody read.
  */
 export function rewardGifts(rewards: ReadonlyArray<{ kind: string; name?: string; count?: number }> | undefined, worth?: LootWorth): GiftItem[] {
-  return (rewards ?? []).map((r) => {
-    const amount = r.count ?? 1;
-    const gift: GiftItem = { kind: r.kind, ...(r.name ? { name: r.name } : {}), amount };
-    if (r.kind === LOOT_REWARD) gift.value = (worth?.get(r.name ?? "") ?? LOOT_UNPRICED_ROLL) * amount;
-    return gift;
-  });
+  const unpriced = lootNames(rewards).filter((name) => worth?.get(name) === undefined);
+  if (unpriced.length) throw new UnpricedLoot(unpriced);
+  return rewardItems(rewards).map((gift) => (gift.kind === LOOT_REWARD ? { ...gift, value: (worth?.get(gift.name ?? "") as number) * gift.amount } : gift));
+}
+
+/**
+ * The same as gifts with no worth read: for what only the reward table judges (credits and experience), never a budget.
+ * A loot reward has no value here.
+ */
+export function rewardItems(rewards: ReadonlyArray<{ kind: string; name?: string; count?: number }> | undefined): GiftItem[] {
+  return (rewards ?? []).map((r) => ({ kind: r.kind, ...(r.name ? { name: r.name } : {}), amount: r.count ?? 1 }));
 }
 
 export const totalValue = (gifts: readonly GiftItem[]): number => gifts.reduce((sum, g) => sum + (g.value ?? creditValue(g.kind, g.amount, g.name)), 0);
@@ -327,7 +353,13 @@ export function payoutAt<R extends RewardLine>(rewards: readonly R[], limit: Rew
 
 /** How an arc's rewards stand against its budget, in one sentence; undefined when it pays nothing. */
 export function arcBudgetLine(phases: Parameters<typeof arcCost>[0], budget: number, worth?: LootWorth): string | undefined {
-  const cost = arcCost(phases, worth);
+  let cost: number;
+  try {
+    cost = arcCost(phases, worth);
+  } catch (e) {
+    if (!(e instanceof UnpricedLoot)) throw e;
+    return `What its phases pay one character is not known: ${e.message}.`;
+  }
   if (!cost) return undefined;
   // no budget holds it: the ruleset's reward caps and budgets are off (packages/core/ruleset.ts, `caps`)
   if (!Number.isFinite(budget)) return `Its phases pay ${fmt(cost)} credits' worth to a character who takes part in all of them. This server's ruleset holds no budget and no reward cap: every payout is paid as written, and recorded.`;

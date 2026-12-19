@@ -65,7 +65,7 @@ describe.each(backends)("overlapping moves of a reward with a choice (%s)", (_na
       store: async () => wrapped,
       iso: () => "2026-12-16T12:00:00.000Z",
       ask: async () => ({}),
-      pay: async (_p, r) => (paid.push(`${r.kind} ${r.name ?? r.count}`), "result: 1 grant kira ok done"),
+      pay: async (_p, r) => (paid.push(`${r.kind} ${r.name ?? r.count}`), { status: "delivered" as const, text: "result: 1 grant kira ok done" }),
       log: async () => undefined,
       journal: () => undefined,
     });
@@ -119,7 +119,7 @@ describe.each(backends)("overlapping moves of a reward with a choice (%s)", (_na
       store: async () => wrapped,
       iso: () => "2026-12-16T12:00:00.000Z",
       ask: async (_player, id) => (asked.push(id), {}),
-      pay: async () => "result: 1 grant kira ok done",
+      pay: async () => ({ status: "delivered" as const, text: "result: 1 grant kira ok done" }),
       log: async () => undefined,
       journal: () => undefined,
     });
@@ -197,7 +197,7 @@ describe.each(backends)("overlapping moves of a reward with a choice (%s)", (_na
       },
       leaseEpoch: () => epoch,
       ...(o.sessions ? { sessions } : {}),
-      pay: async (_p, r) => (log.push(`pay ${r.kind} ${r.name ?? r.count}`), "result: 1 grant x ok done"),
+      pay: async (_p, r) => (log.push(`pay ${r.kind} ${r.name ?? r.count}`), { status: "delivered" as const, text: "result: 1 grant x ok done" }),
       log: async () => undefined,
       journal: () => undefined,
     });

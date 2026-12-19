@@ -11,7 +11,7 @@
 import { phasesOf, queuePayouts, tickArcs, type ArcMove, type ArcPhase } from "./arc.js";
 import { patternOf, patternText } from "./pattern.js";
 import type { GameFacts } from "./arc.js";
-import { arcBudgetLine, arcCost, fmt, type LootWorth } from "./budget.js";
+import { arcBudgetLine, arcCost, fmt, UnpricedLoot, type LootWorth } from "./budget.js";
 import { dateWords, type Facts, type RunFact } from "./conditions.js";
 import { inForce, whenOf, windows } from "./when.js";
 import { arcPlanet, headlineFrom, postNews, type NewsOptions } from "./news.js";
@@ -118,8 +118,16 @@ export async function startProblem(store: Store, arc: Content, budgetArc: number
   const offNow = parseOff(await store.kvGet(ZONES_OFF_KEY));
   const off = [...new Set(phases.flatMap((ph) => (ph.world ?? []).map(zoneOf)))].filter((z): z is string => !!z && offNow.includes(z));
   if (off.length) return `arc ${arc.id} cannot start: ${off.map(switchedOff).join(". ")}. Switch the zone on again (World page, Zones), or take those changes out of the arc.`;
-  if (arcCost(phases, worth) > budgetArc) {
-    return `arc ${arc.id} cannot start: its phases pay ${fmt(arcCost(phases, worth))} credits' worth to one character who takes part in all of them, which is more than the budget of an arc (${fmt(budgetArc)}, the setting budgetArc)`;
+  // a loot reward's worth not read (#392): nothing starts on a guess; it waits until the game says it
+  let cost: number;
+  try {
+    cost = arcCost(phases, worth);
+  } catch (e) {
+    if (e instanceof UnpricedLoot) return `arc ${arc.id} cannot start: ${e.message}`;
+    throw e;
+  }
+  if (cost > budgetArc) {
+    return `arc ${arc.id} cannot start: its phases pay ${fmt(cost)} credits' worth to one character who takes part in all of them, which is more than the budget of an arc (${fmt(budgetArc)}, the setting budgetArc)`;
   }
   return undefined;
 }

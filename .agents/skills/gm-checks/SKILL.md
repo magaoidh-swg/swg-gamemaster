@@ -130,6 +130,10 @@ answers the service's `docker exec` calls, and the test decides what the game sa
   (`world.silent`, `world.tablesDown`, `world.manyQuests` for a quest id of its own each time, and `more.bridge0` for a
   game from before the bridge carried a version: it answers nothing to `hello` and the verbs after it).
 - A window's answer is an event the test hands in: `server.gm.gameEvents([answerEvent(id, "yes")])`.
+- **Two quests in one test need two quest ids** (`world.manyQuests = true`: 700, then 701): what a completed quest
+  owes is kept by its id (`earned:<player>:chronicle:<id>:<n>`, #392), so a chain's next quest written with the same
+  id 700 pays nothing, as no game ever reuses an object id. A test of a late or lost grant result uses
+  `world.grantLost` and `world.release()` with a short `resultWaitMs`.
 - **Its clock is one variable of the test file** (`tick` in `drivers/swg-source/story.test.ts`), shared by every
   test after it. A test of what happens later (an arc's schedule, an event's end, the same window a year on) reads
   where it stands (`const T0 = tick`), moves it, calls what the minute's tick calls (`gm.clock()`, `gm.syncHolidays()`,

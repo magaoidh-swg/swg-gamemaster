@@ -9,10 +9,20 @@ a release gives that heading its version and starts an empty one.
 - **Rewards rolled from the game's own loot tables** (#392). A reward of kind `loot` (a reviewed table, 1 to 50 rolls,
   an optional level; without one the character's) can be written wherever rewards are: a chronicle's rewards and
   choices, an arc phase's payout, a story quest's, branch's and `choose` rewards. It is paid through the same grant as
-  `grant kind=loot`, and a payout that cannot be made yet waits as that place's payouts already do. Drafts, checks and
-  saves refuse what the grant would refuse, at the reward's path. The budgets and a story's reservation count each roll
-  at the most its table can make (the `worth` of `catalog kind=loot`). The arc form offers it, with the table from the
-  catalog, the rolls and the level, and says what a roll counts as.
+  `grant kind=loot`. Drafts, checks and saves refuse what the grant would refuse, at the reward's path, with one check
+  for every place (the table's roll limit included); a field a reward does not take is refused. The budgets and a
+  story's reservation count each roll at the most its table can make (the `worth` of `catalog kind=loot`), read again
+  just before the roll: a rise is reserved when the budgets have room, and held for a person when not. A worth that
+  cannot be read is never guessed: arcs wait, writes are refused, and the arc form shows the total as not known. While
+  the reward caps are held, a roll is never above the character's level: a grant or a chronicle above it is refused, an
+  arc's payout rolls at the character's own level and says so. The arc form offers it, with the table from the catalog,
+  the rolls and the level, and says what a roll counts as.
+- **Every earned reward is owed until it is paid** (#392). Each reward of a completed chronicle, story quest, arc or
+  event payout is a row of its own with its origin. One the game gave nothing for (a full inventory, a logout) keeps
+  its promise and is paid at the next login or with the new `grant action=pay_owed`; one whose result is not known is
+  read back by its request id before anything is sent again; a paid sibling is never paid again. A reward choice is
+  released for another pick only when the game confirmed nothing was given. `history` lists OWED REWARDS. No
+  backwards compatibility: rewards earned before this release are not migrated.
 - **Review more Writer proposals** (#481). Ticket notes and closing text wait for Use before they fill the draft. Roadmap dates for an arc can be used together. Proposed tell names go through the same format check as typed ones. Rules can propose restoring an agent tool through the existing password check.
 
 - **GM bridge 10 is published** as the release
